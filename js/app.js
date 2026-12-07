@@ -87,6 +87,7 @@
     if (/same password|different from the old/i.test(m)) return "Choisis un mot de passe différent de l'ancien.";
     if (/rate limit|security purposes|seconds/i.test(m)) return "Trop de demandes d'un coup : patiente une minute puis réessaie.";
     if (/Password should be at least/i.test(m)) return "Le mot de passe doit faire au moins 6 caractères.";
+    if (/expired|invalid.*token|token.*invalid|otp/i.test(m)) return "Ce lien a expiré ou a déjà été utilisé : redemande-en un nouveau.";
     if (/check constraint/i.test(m)) return "Une information n'est pas valide (nom du club : 2 à 60 caractères).";
     return m || "Erreur inconnue";
   }
@@ -95,8 +96,13 @@
   const V = {};
 
   V.auth = () => {
+    const le = api.takeAuthError ? api.takeAuthError() : null;
+    if (le) ui.authNote = /expired|invalid|access_denied/i.test(le) ? "Ce lien a expiré ou a déjà été utilisé (certaines messageries l'ouvrent automatiquement pour l'analyser). Redemande un nouveau lien ci-dessous, puis clique dessus une seule fois." : "Le lien n'a pas pu être validé. Redemande un nouveau lien.";
+    if (le) ui.authMode = "forgot";
+    const note = ui.authNote ? `<p class="ferr" role="alert" style="margin-top:16px">${esc(ui.authNote)}</p>` : "";
+    ui.authNote = null;
     const hero = `<div class="hero"><h1>Trouve ton prochain match amical</h1><p>Les clubs amateurs publient leurs dates libres. FootMatch te montre ceux qui sont proches de chez toi et de ton niveau.</p></div>`;
-    if (ui.authMode === "forgot") return `<div class="auth">${hero}
+    if (ui.authMode === "forgot") return `<div class="auth">${hero}${note}
     <form data-form="forgot" class="section">
       <h2>Mot de passe oublié</h2>
       <p class="muted" style="margin-top:6px">Indique l'e-mail de ton compte : tu recevras un lien pour choisir un nouveau mot de passe.</p>
@@ -122,6 +128,12 @@
       <p style="margin-top:10px">Pour continuer, merci de prendre connaissance et d'accepter nos <a href="#cgu">conditions d'utilisation</a> et notre <a href="#confidentialite">politique de confidentialité</a>.</p>
       <p class="muted small" style="margin-top:8px">En résumé : tes données servent uniquement à faire fonctionner FootMatch, ton contact n'est visible que par les clubs avec qui tu valides un match, et tu peux tout supprimer à tout moment.</p>
       <button class="btn full" type="button" data-act="accept-cgu">J'accepte et je continue</button>
+    </div></div>`;
+
+  V.confirm = () => `<div class="auth"><div class="section">
+      <h1>Bienvenue sur FootMatch</h1>
+      <p style="margin-top:10px">Dernière étape : confirme ton adresse e-mail pour activer ton compte.</p>
+      <button class="btn full" type="button" data-act="confirm-email">Confirmer mon inscription</button>
     </div></div>`;
 
   V.newpass = () => `<div class="auth">
@@ -315,6 +327,7 @@
     try {
       if (!api) html = `<p class="pad muted">Chargement…</p>`;
       else if (LEGAL.includes(route())) html = V.legal(route());
+      else if (api.pendingConfirm) html = V.confirm();
       else if (api.recovery) html = V.newpass();
       else if (api.mode === "live" && user && !(user.user_metadata && user.user_metadata.cgu_acceptees)) html = V.consent();
       else if (api.mode === "live" && !user) html = V.auth();
@@ -353,6 +366,7 @@
       else if (act === "reset") { api.reset(); team = null; ui.commune = null; toast("Démo réinitialisée."); go("equipe"); }
       else if (act === "retry") render();
       else if (act === "back") { if (history.length > 1) history.back(); else go("trouver"); }
+      else if (act === "confirm-email") { busy(b, true); user = await api.confirmEmail(); team = await api.myTeam(); toast("Adresse confirmée, bienvenue !"); go("trouver"); }
       else if (act === "accept-cgu") { busy(b, true); user = await api.acceptCgu(); render(); }
       else if (act === "export") {
         const data = await api.exportData();

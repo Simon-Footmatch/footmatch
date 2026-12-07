@@ -10,6 +10,15 @@ FM.createSupabaseApi = async function (url, key) {
     });
   }
   let recovery = /type=recovery/.test(location.hash);
+  // Lien d'e-mail expiré ou déjà utilisé : Supabase renvoie #error=...&error_code=...
+  const hp = new URLSearchParams(location.hash.slice(1) + "&" + location.search.slice(1));
+  let authError = hp.get("error_code") || hp.get("error") || null;
+  // Liens d'e-mail « protégés » : ?reset=… ou ?confirm=… (le jeton n'est consommé qu'au clic sur le bouton,
+  // pas quand une messagerie ouvre le lien automatiquement pour l'analyser)
+  const qp = new URLSearchParams(location.search);
+  let resetToken = qp.get("reset"), confirmToken = qp.get("confirm");
+  if (resetToken) recovery = true;
+  if (authError || resetToken || confirmToken) { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
   const sb = window.supabase.createClient(url, key, { auth: { flowType: "implicit", detectSessionInUrl: true, persistSession: true } });
   const listeners = new Set();
   let user = null, team = null;
@@ -31,8 +40,15 @@ FM.createSupabaseApi = async function (url, key) {
   return {
     mode: "live",
     get recovery() { return recovery; },
+    takeAuthError() { const e = authError; authError = null; return e; },
     async resetPassword(email) { chk(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/" })); },
+    get pendingConfirm() { return !!confirmToken; },
+    async confirmEmail() {
+      const d = chk(await sb.auth.verifyOtp({ token_hash: confirmToken, type: "email" }));
+      confirmToken = null; user = d.user || null; await loadTeam(); return user;
+    },
     async updatePassword(password) {
+      if (resetToken) { chk(await sb.auth.verifyOtp({ token_hash: resetToken, type: "recovery" })); resetToken = null; }
       chk(await sb.auth.updateUser({ password }));
       recovery = false;
       const { data } = await sb.auth.getUser(); user = data.user || null; await loadTeam(); return user;
