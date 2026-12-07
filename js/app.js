@@ -1,0 +1,524 @@
+// FootMatch — logique de l'application
+{
+  const $ = s => document.querySelector(s);
+  const view = $("#view");
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const CATS = ["Seniors", "Vétérans", "Féminines", "U19", "U17", "U15", "U13"];
+  const cat = c => String(c || "").startsWith("Vétérans") ? "Vétérans" : (c || "");
+  const FORMATS = ["Foot à 11", "Foot à 8", "Foot à 5", "Futsal"];
+  const NIVEAUX = ["Loisir", "D5", "D4", "D3", "D2", "D1", "R3", "R2", "R1"];
+  const LIEUX = { dom: "Chez eux", ext: "Chez toi", ind: "Domicile ou extérieur" };
+  const LIEUX_MOI = { dom: "À domicile", ext: "À l'extérieur", ind: "Les deux" };
+  const fmtOf = a => a.format || (a.team ? a.team.format : "");
+  const gym = a => a.gymnase ? `<span class="chip wrap">Gymnase : ${esc(a.gymnase)}</span>` : (a.stade && a.lieu !== "ext" ? `<span class="chip wrap">Stade : ${esc(a.stade)}</span>` : "");
+  const withStade = (a, t) => Object.assign({}, a, { stade: (fmtOf(a) !== "Futsal" && t && t.terrain) || "" });
+  const ROUTES = ["trouver", "publier", "annonces", "matchs", "equipe", "mentions", "confidentialite", "cgu"];
+  const LEGAL = ["mentions", "confidentialite", "cgu"];
+
+  let api = null, user = null, team = null, unsub = null;
+  const ui = { rayon: 40, memeCat: true, memeFormat: true, open: null, communes: [], commune: null, authMode: "login" };
+  try { Object.assign(ui, JSON.parse(localStorage.getItem("fm-filtres") || "{}"), { open: null }); } catch (e) {}
+  const saveFiltres = () => { try { localStorage.setItem("fm-filtres", JSON.stringify({ rayon: ui.rayon, memeCat: ui.memeCat, memeFormat: ui.memeFormat })); } catch (e) {} };
+
+  // --- utilitaires
+  function km(a, b) {
+    if (!a || !b || a.lat == null || b.lat == null) return null;
+    const R = 6371, r = x => x * Math.PI / 180;
+    const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const parseD = s => { const [y, m, d] = String(s).split("-").map(Number); return new Date(y, m - 1, d); };
+  const dateBox = (s, h) => { const d = parseD(s); return `<div class="date"><span>${esc(d.toLocaleDateString("fr-FR", { weekday: "short" }))}</span><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString("fr-FR", { month: "short" }))}</span><span>${esc(h || "")}</span></div>`; };
+  const longDate = s => parseD(s).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  const niv = n => NIVEAUX[n] ?? "?";
+  const LOGO_OK = u => typeof u === "string" && (u.startsWith(((window.FM_CONFIG || {}).SUPABASE_URL || "~") + "/storage/v1/object/public/logos/") || u.startsWith("data:image/"));
+  const av = (t, cls = "") => {
+    if (t && LOGO_OK(t.logo_url)) return `<img class="av ${cls}" src="${esc(t.logo_url)}" alt="" loading="lazy">`;
+    const ini = String((t && t.club) || "?").replace(/[^A-Za-zÀ-ÿ0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+    return `<span class="av ini ${cls}" aria-hidden="true">${esc(ini)}</span>`;
+  };
+  const catsOf = a => (a.categories && a.categories.length ? a.categories : [a.team ? a.team.categorie : ""]).map(cat);
+  const ouvert = a => {
+    const cs = catsOf(a), own = cat(a.team ? a.team.categorie : "");
+    let h = cs.length > 1 || cs[0] !== own ? `<span class="chip">Ouvert : ${esc(cs.join(", "))}</span>` : "";
+    if (a.niveau_min != null || a.niveau_max != null) h += `<span class="chip">Niveau ${esc(niv(a.niveau_min ?? 0))} à ${esc(niv(a.niveau_max ?? NIVEAUX.length - 1))}</span>`;
+    return h;
+  };
+  const compatible = a => { const l = team.niveau ?? 0; return catsOf(a).includes(cat(team.categorie)) && (a.niveau_min == null || l >= a.niveau_min) && (a.niveau_max == null || l <= a.niveau_max); };
+  const opts = (arr, cur, useIndex) => arr.map((v, i) => `<option value="${useIndex ? i : esc(v)}"${(useIndex ? i === Number(cur) : v === cur) ? " selected" : ""}>${esc(v)}</option>`).join("");
+  let tt;
+  function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 3200); }
+  FM.onDemoEvent = m => toast(m);
+  const route = () => { const r = location.hash.slice(1); return ROUTES.includes(r) ? r : "trouver"; };
+  const go = r => { if (location.hash !== "#" + r) location.hash = r; else render(); };
+  const busy = (btn, on) => { if (btn) { btn.disabled = on; } };
+  const emptyBox = (title, text, cta) => `<div class="empty"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="6" y="14" width="52" height="36" rx="3"/><line x1="32" y1="14" x2="32" y2="50"/><circle cx="32" cy="32" r="7"/></svg><h3>${title}</h3><p class="muted" style="margin-top:6px">${text}</p>${cta || ""}</div>`;
+
+  // --- en-tête
+  function header() {
+    const w = $("#who");
+    const bits = [];
+    if (api && api.mode === "demo") bits.push(`<span class="mode">Démo</span>`);
+    if (team) bits.push(`${av(team, "sm")}<span>${esc(team.club)}</span>`);
+    if (api && api.mode === "live" && user) bits.push(`<button data-act="logout">Déconnexion</button>`);
+    w.innerHTML = bits.join("");
+    document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.dataset.r === route()));
+    $("#tabs").hidden = !team;
+  }
+  async function badge() {
+    const b = $("#badge");
+    if (!team) { b.hidden = true; return; }
+    const mine = await api.myAnnonces();
+    const n = mine.reduce((s, a) => s + (a.statut === "ouverte" ? (a.propositions || []).filter(p => p.statut === "en_attente").length : 0), 0);
+    b.hidden = !n; b.textContent = n;
+  }
+
+  function frErr(e) {
+    const m = String((e && e.message) || e || "");
+    if (/JWT|jwt|session|not authenticated/i.test(m)) return "Ta session a expiré : déconnecte-toi puis reconnecte-toi.";
+    if (/row-level security|violates row-level/i.test(m)) return "Action refusée par la base (droits). Déconnecte-toi, reconnecte-toi et réessaie.";
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Connexion impossible : vérifie ton réseau et réessaie.";
+    if (/Invalid login credentials/i.test(m)) return "E-mail ou mot de passe incorrect.";
+    if (/Email not confirmed/i.test(m)) return "Confirme d'abord ton e-mail avec le lien reçu.";
+    if (/already registered/i.test(m)) return "Un compte existe déjà avec cet e-mail : connecte-toi.";
+    if (/same password|different from the old/i.test(m)) return "Choisis un mot de passe différent de l'ancien.";
+    if (/rate limit|security purposes|seconds/i.test(m)) return "Trop de demandes d'un coup : patiente une minute puis réessaie.";
+    if (/Password should be at least/i.test(m)) return "Le mot de passe doit faire au moins 6 caractères.";
+    if (/check constraint/i.test(m)) return "Une information n'est pas valide (nom du club : 2 à 60 caractères).";
+    return m || "Erreur inconnue";
+  }
+
+  // --- écrans
+  const V = {};
+
+  V.auth = () => {
+    const hero = `<div class="hero"><h1>Trouve ton prochain match amical</h1><p>Les clubs amateurs publient leurs dates libres. FootMatch te montre ceux qui sont proches de chez toi et de ton niveau.</p></div>`;
+    if (ui.authMode === "forgot") return `<div class="auth">${hero}
+    <form data-form="forgot" class="section">
+      <h2>Mot de passe oublié</h2>
+      <p class="muted" style="margin-top:6px">Indique l'e-mail de ton compte : tu recevras un lien pour choisir un nouveau mot de passe.</p>
+      <label for="em">E-mail</label><input id="em" name="email" type="email" autocomplete="email" required>
+      <button class="btn full" type="submit">Recevoir le lien</button>
+      <button class="btn ghost full" type="button" data-act="auth-login" style="margin-top:10px">Retour à la connexion</button>
+    </form></div>`;
+    return `<div class="auth">${hero}
+    <form data-form="auth" class="section">
+      <label for="em">E-mail</label><input id="em" name="email" type="email" autocomplete="email" required>
+      <label for="pw">Mot de passe</label><input id="pw" name="password" type="password" minlength="6" autocomplete="${ui.authMode === "login" ? "current-password" : "new-password"}" required>
+      ${ui.authMode === "signup" ? `<label class="cgu"><input type="checkbox" name="cgu" required> <span>J'accepte les <a href="#cgu">conditions d'utilisation</a> et la <a href="#confidentialite">politique de confidentialité</a>.</span></label>` : ""}
+      <button class="btn full" type="submit">${ui.authMode === "login" ? "Se connecter" : "Créer mon compte"}</button>
+      ${ui.authMode === "login" ? `<button class="btn ghost full" type="button" data-act="auth-forgot" style="margin-top:10px">Mot de passe oublié ?</button>` : ""}
+      <button class="btn ghost full" type="button" data-act="auth-switch" style="margin-top:10px">${ui.authMode === "login" ? "Pas encore de compte ? Inscris ton club" : "Déjà un compte ? Connecte-toi"}</button>
+    </form></div>`;
+  };
+
+  V.legal = r => `<div class="section legal">${FM.legal[r]}<p style="margin-top:24px"><button class="btn ghost" type="button" data-act="back">← Retour</button></p></div>`;
+
+  V.consent = () => `<div class="auth"><div class="section">
+      <h1>Mise à jour de FootMatch</h1>
+      <p style="margin-top:10px">Pour continuer, merci de prendre connaissance et d'accepter nos <a href="#cgu">conditions d'utilisation</a> et notre <a href="#confidentialite">politique de confidentialité</a>.</p>
+      <p class="muted small" style="margin-top:8px">En résumé : tes données servent uniquement à faire fonctionner FootMatch, ton contact n'est visible que par les clubs avec qui tu valides un match, et tu peux tout supprimer à tout moment.</p>
+      <button class="btn full" type="button" data-act="accept-cgu">J'accepte et je continue</button>
+    </div></div>`;
+
+  V.newpass = () => `<div class="auth">
+    <form data-form="newpass" class="section">
+      <h1>Nouveau mot de passe</h1>
+      <p class="muted" style="margin-top:8px">Choisis ton nouveau mot de passe (6 caractères minimum).</p>
+      <label for="np1">Nouveau mot de passe</label><input id="np1" name="p1" type="password" minlength="6" autocomplete="new-password" required>
+      <label for="np2">Confirme-le</label><input id="np2" name="p2" type="password" minlength="6" autocomplete="new-password" required>
+      <button class="btn full" type="submit">Enregistrer</button>
+    </form></div>`;
+
+  V.equipe = async () => {
+    const c = (await api.myContact()) || {};
+    const t = team || {};
+    if (!ui.commune && t.commune) ui.commune = { nom: t.commune, lat: t.lat, lng: t.lng };
+    const first = !team;
+    return `<div class="section">
+      <div class="head"><h1>${first ? "Présente ton équipe" : "Mon équipe"}</h1></div>
+      ${first ? `<p class="muted">Ces infos servent à te proposer des adversaires proches et de niveau comparable. Ton contact n'est montré qu'au club avec qui tu valides un match.</p>` : ""}
+      <form data-form="team">
+        <label for="club">Nom du club</label><input id="club" name="club" required maxlength="60" value="${esc(t.club)}" placeholder="ex. ES Sains-Saint-Fuscien">
+        <div class="row">
+          <div><label for="cat">Catégorie</label><select id="cat" name="categorie">${opts(CATS, cat(t.categorie) || "Seniors")}</select></div>
+          <div><label for="fmt">Format</label><select id="fmt" name="format">${opts(FORMATS, t.format || "Foot à 11")}</select></div>
+        </div>
+        <label for="niv">Niveau</label><select id="niv" name="niveau">${opts(NIVEAUX, t.niveau ?? 0, true)}</select>
+        <label for="commune">Commune du terrain</label>
+        <input id="commune" autocomplete="off" placeholder="Tape les premières lettres" value="${esc(ui.commune ? ui.commune.nom : "")}">
+        <div class="sugg" id="sugg"></div>
+        <div class="picked" id="picked">${ui.commune ? "✓ " + esc(ui.commune.nom) : ""}</div>
+        <label for="terrain">Terrain (adresse ou nom du stade)</label><input id="terrain" name="terrain" maxlength="120" value="${esc(t.terrain)}" placeholder="ex. Stade municipal, rue du Stade, Sains-en-Amiénois">
+        <label for="tgym">Gymnase pour le futsal (facultatif)</label><input id="tgym" name="tgymnase" maxlength="150" value="${esc(t.gymnase)}" placeholder="ex. Gymnase Vallerey, Amiens">
+        <h2 style="margin-top:26px">Contact du responsable</h2>
+        <label for="cn">Nom</label><input id="cn" name="nom" required maxlength="60" value="${esc(c.nom)}" autocomplete="name">
+        <div class="row">
+          <div><label for="ct">Téléphone</label><input id="ct" name="tel" type="tel" maxlength="20" value="${esc(c.tel)}" autocomplete="tel"></div>
+          <div><label for="ce">E-mail</label><input id="ce" name="email" type="email" maxlength="80" value="${esc(c.email)}" autocomplete="email"></div>
+        </div>
+        <button class="btn full" type="submit">${first ? "Créer mon équipe" : "Enregistrer"}</button>
+      </form>
+      ${first ? "" : `
+      <h2 style="margin-top:32px">Logo du club</h2>
+      <div class="logo-row">${av(t, "lg")}<div class="logo-act">
+        <label class="btn ghost" for="logo-in" style="margin:0">${LOGO_OK(t.logo_url) ? "Changer le logo" : "Ajouter un logo"}</label>
+        <input id="logo-in" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        ${LOGO_OK(t.logo_url) ? `<button class="btn ghost" type="button" data-act="logo-del">Retirer</button>` : ""}
+      </div></div>
+      <p class="muted small" style="margin-top:8px">JPG, PNG ou WebP. L'image est recadrée en carré et réduite automatiquement.</p>
+      <h2 style="margin-top:32px">Mes données</h2>
+      <p class="muted small" style="margin-top:6px">Consulte notre <a href="#confidentialite">politique de confidentialité</a>, nos <a href="#cgu">conditions d'utilisation</a> et les <a href="#mentions">mentions légales</a>.</p>
+      <div class="act" style="margin-top:12px"><button class="btn ghost" type="button" data-act="export">Télécharger mes données</button></div>
+      <div class="danger-zone">
+        <h3>Supprimer mon compte</h3>
+        <p class="small" style="margin:6px 0 10px">Ton compte, ton équipe, ton contact, ton logo, tes annonces et tes propositions seront définitivement effacés. Les clubs avec qui tu avais validé un match n'auront plus accès à tes coordonnées.</p>
+        <form data-form="delete"><label for="delc">Pour confirmer, tape SUPPRIMER</label><input id="delc" name="confirm" autocomplete="off" required>
+        <button class="btn danger full" type="submit">Supprimer définitivement mon compte</button></form>
+      </div>`}
+      ${api.mode === "demo" ? `<div class="note">Mode démo : les données restent dans ce navigateur. Les autres clubs sont fictifs. <button class="btn ghost" data-act="reset" style="margin-top:8px;width:100%">Réinitialiser la démo</button></div>` : ""}
+    </div>`;
+  };
+
+  V.trouver = async () => {
+    const [all, mine] = await Promise.all([api.listOpenAnnonces(), api.myPropositions()]);
+    const sent = {}; mine.forEach(p => { sent[p.annonce_id] = p; });
+    const list = all.map(a => Object.assign(a, { km: km(team, a.team) }))
+      .filter(a => a.team && a.km != null && a.km <= ui.rayon && (!ui.memeCat || compatible(a)) && (!ui.memeFormat || fmtOf(a) === team.format))
+      .sort((x, y) => x.date.localeCompare(y.date) || x.km - y.km);
+    ui.list = list;
+    const cards = list.map(a => {
+      const p = sent[a.id], close = Math.abs((a.team.niveau ?? 0) - (team.niveau ?? 0)) <= 1;
+      let act;
+      if (p) act = `<span class="status ${p.statut === "acceptee" ? "ok" : p.statut === "refusee" ? "no" : "wait"}">${p.statut === "acceptee" ? "✓ Match validé" : p.statut === "refusee" ? "Déclinée" : "Proposition envoyée, en attente"}</span>`;
+      else if (ui.open === a.id) act = `<form data-form="propose" data-id="${esc(a.id)}"><label for="pm-${esc(a.id)}">Un mot pour le club (facultatif)</label><textarea id="pm-${esc(a.id)}" name="message" maxlength="300" placeholder="ex. Partants, on peut recevoir sur synthétique."></textarea><div class="act"><button class="btn acc" type="submit">Envoyer ma proposition</button><button class="btn ghost" type="button" data-act="close">Annuler</button></div></form>`;
+      else act = `<button class="btn acc" data-act="open" data-id="${esc(a.id)}">${a.type === "tournoi" ? "Inscrire mon équipe" : "Je suis partant"}</button>`;
+      return `<article class="card" id="c-${esc(a.id)}">${dateBox(a.date, a.heure)}
+        <h3><span class="who-c">${av(a.team)}${esc(a.team.club)}</span><span class="km">${Math.round(a.km)} km</span></h3>
+        <div class="chips">${a.type === "tournoi" ? `<span class="chip y">Tournoi · ${esc(a.places)} équipes</span>` : ""}<span class="chip">${esc(cat(a.team.categorie))}</span>${ouvert(a)}<span class="chip">${esc(fmtOf(a))}</span><span class="chip${close ? " y" : ""}">${esc(niv(a.team.niveau))}${close ? " · niveau proche" : ""}</span><span class="chip">${esc(LIEUX[a.lieu] || "")} · ${esc(a.team.commune)}</span>${gym(withStade(a, a.team))}</div>
+        <p class="msg">${esc(a.message)}</p>
+        <div class="act">${act}</div></article>`;
+    }).join("");
+    return `<div class="section">
+      <h1>Matchs dispo autour de toi</h1>
+      <div class="radar">
+        <div class="fig"><svg id="radar" role="img" aria-label="Carte des adversaires autour de ton terrain"></svg></div>
+        <div><div class="big">${list.length}</div><p>${list.length > 1 ? "dates libres" : "date libre"} à moins de ${ui.rayon} km de ${esc(team.commune)}</p>
+          <label for="rayon">Rayon : <span id="rv">${ui.rayon}</span> km</label><input id="rayon" type="range" min="10" max="150" step="5" value="${ui.rayon}"></div>
+      </div>
+      <div class="filters">
+        <label class="chk"><input type="checkbox" id="fcat"${ui.memeCat ? " checked" : ""}> Ouvertes à ma catégorie et mon niveau</label>
+        <label class="chk"><input type="checkbox" id="ffmt"${ui.memeFormat ? " checked" : ""}> Mon format uniquement (${esc(team.format)})</label>
+      </div>
+      ${api.mode === "demo" ? `<p class="muted small">Clubs et annonces fictifs de démonstration.</p>` : ""}
+      <div class="list">${cards || emptyBox("Aucune date libre dans ce rayon", "Élargis le rayon, retire un filtre, ou publie ta propre date pour que les clubs te trouvent.", `<a class="btn" href="#publier" style="margin-top:14px">Publier une date</a>`)}</div>
+    </div>`;
+  };
+
+  V.publier = () => `<div class="section">
+    <h1>Publier une date libre</h1>
+    <p class="muted" style="margin-top:8px">Les clubs proches de ${esc(team.commune)} la verront et pourront se proposer. Tu choisis ensuite ton adversaire, ou les équipes de ton tournoi.</p>
+    <form data-form="annonce">
+      <label>Type</label>
+      <div class="seg"><input type="radio" name="type" id="t-match" value="match" checked><label for="t-match">Match amical</label><input type="radio" name="type" id="t-tournoi" value="tournoi"><label for="t-tournoi">Tournoi</label></div>
+      <label>Format</label>
+      <div class="seg">${FORMATS.map((f, i) => `<input type="radio" name="format" id="f-${i}" value="${esc(f)}"${f === team.format ? " checked" : ""}><label for="f-${i}">${esc(f)}</label>`).join("")}</div>
+      <div id="b-gym"${team.format === "Futsal" ? "" : " hidden"}><label for="gy">Gymnase (nom et adresse)</label><input id="gy" name="gymnase" maxlength="150" value="${esc(team.gymnase || "")}" placeholder="ex. Gymnase Jules Verne, rue des Sports, Amiens"><p class="muted small" style="margin-top:6px">Obligatoire si tu reçois. Laisse vide si tu joues uniquement à l'extérieur.</p></div>
+      <div class="row">
+        <div><label for="d">Date</label><input id="d" name="date" type="date" min="${todayISO()}" required></div>
+        <div><label for="h">Heure</label><input id="h" name="heure" type="time" value="${team.format === "Foot à 8" || team.categorie.startsWith("Vét") ? "20:30" : "15:00"}" required></div>
+      </div>
+      <div id="b-places" hidden><label for="pl">Nombre d'équipes recherchées</label><input id="pl" name="places" type="number" min="2" max="32" value="4"><p class="muted small" style="margin-top:6px">Le tournoi se joue chez toi. Tu valides les équipes une par une ; l'annonce se ferme quand c'est complet.</p></div>
+      <div id="b-lieu"><label>Où jouer ?</label>
+      <div class="seg">${Object.entries(LIEUX_MOI).map(([k, v], i) => `<input type="radio" name="lieu" id="l-${k}" value="${k}"${i === 0 ? " checked" : ""}><label for="l-${k}">${v}</label>`).join("")}</div></div>
+      <label>Catégories acceptées</label>
+      <div class="seg">${CATS.map((c, i) => `<input type="checkbox" name="cats" id="c-${i}" value="${esc(c)}"${c === cat(team.categorie) ? " checked" : ""}><label for="c-${i}">${esc(c)}</label>`).join("")}</div>
+      <label>Niveau accepté</label>
+      <div class="row"><div><select name="nmin" aria-label="Niveau minimum">${opts(NIVEAUX, 0, true)}</select></div><div><select name="nmax" aria-label="Niveau maximum">${opts(NIVEAUX, NIVEAUX.length - 1, true)}</select></div></div>
+      <p class="muted small" style="margin-top:6px">De… à… Laisse Loisir à R1 pour accepter tous les niveaux.</p>
+      <label for="m">Message (facultatif)</label><textarea id="m" name="message" maxlength="300" placeholder="ex. Terrain synthétique éclairé, 3e mi-temps offerte."></textarea>
+      <button class="btn full" type="submit">Publier</button>
+    </form></div>`;
+
+  V.annonces = async () => {
+    const list = (await api.myAnnonces()).sort((x, y) => x.date.localeCompare(y.date));
+    const cards = list.map(a => {
+      const ps = (a.propositions || []).slice().sort((x, y) => (x.statut === "en_attente" ? 0 : 1) - (y.statut === "en_attente" ? 0 : 1));
+      const tn = a.type === "tournoi", nAcc = ps.filter(p => p.statut === "acceptee").length;
+      const st = tn && a.statut === "ouverte" && a.date >= todayISO() ? `<span class="status wait">Tournoi · ${nAcc}/${esc(a.places)} équipes · ${ps.filter(p => p.statut === "en_attente").length} en attente</span>` : a.statut === "pourvue" ? `<span class="status ok">✓ ${tn ? "Tournoi complet" : "Adversaire trouvé"}</span>` : a.date < todayISO() ? `<span class="status no">Date passée</span>` : `<span class="status wait">Ouverte · ${ps.filter(p => p.statut === "en_attente").length} proposition(s)</span>`;
+      const props = ps.map(p => {
+        const d = km(team, p.team);
+        const btns = p.statut === "en_attente" && a.statut === "ouverte"
+          ? `<div class="act"><button class="btn" data-act="accept" data-id="${esc(p.id)}">${tn ? "Valider cette équipe" : "Valider ce match"}</button><button class="btn ghost" data-act="refuse" data-id="${esc(p.id)}">Décliner</button></div>`
+          : `<span class="status ${p.statut === "acceptee" ? "ok" : "no"}">${p.statut === "acceptee" ? "✓ Validé — contact dans Matchs" : "Déclinée"}</span>`;
+        return `<div class="prop"><b class="who-c">${av(p.team)}${esc(p.team ? p.team.club : "Club")}</b><div class="chips">${p.team ? `<span class="chip">${esc(cat(p.team.categorie))}</span><span class="chip">${esc(niv(p.team.niveau))}</span><span class="chip">${esc(p.team.commune)}${d != null ? " · " + Math.round(d) + " km" : ""}</span>` : ""}</div>${p.message ? `<p class="msg">« ${esc(p.message)} »</p>` : ""}${btns}</div>`;
+      }).join("");
+      return `<article class="card">${dateBox(a.date, a.heure)}
+        <h3><span>${tn ? "Tournoi à domicile" : esc(LIEUX_MOI[a.lieu] || "")}</span></h3><div>${st}</div><div class="chips"><span class="chip">${esc(fmtOf(Object.assign({ team }, a)))}</span>${ouvert(Object.assign({ team }, a))}${gym(withStade(Object.assign({ team }, a), team))}</div><p class="msg">${esc(a.message)}</p>
+        ${props ? `<div class="props">${props}</div>` : ""}
+        ${a.statut === "ouverte" && !nAcc ? `<div class="act"><button class="btn danger" data-act="del" data-id="${esc(a.id)}">${ui.confirmDel === a.id ? "Confirmer la suppression" : "Supprimer"}</button></div>` : ""}</article>`;
+    }).join("");
+    return `<div class="section"><div class="head"><h1>Mes annonces</h1><a class="btn acc" href="#publier">+ Date</a></div>
+      <div class="list">${cards || emptyBox("Aucune annonce", "Publie une date libre : les clubs du coin pourront se proposer.", `<a class="btn" href="#publier" style="margin-top:14px">Publier une date</a>`)}</div></div>`;
+  };
+
+  V.matchs = async () => {
+    const [mine, sent] = await Promise.all([api.myAnnonces(), api.myPropositions()]);
+    const ms = [];
+    mine.forEach(a => (a.propositions || []).filter(p => p.statut === "acceptee").forEach(p => ms.push({ gymnase: a.gymnase, stade: fmtOf(Object.assign({ team }, a)) === "Futsal" ? "" : (a.lieu === "ext" ? (p.team && p.team.terrain) : team.terrain) || "", titre: a.type === "tournoi" ? "Tournoi · " + (p.team ? p.team.club : "") + " inscrit" : "vs " + (p.team ? p.team.club : "?"), date: a.date, heure: a.heure, adv: p.team, lieu: LIEUX_MOI[a.lieu], chez: a.lieu === "ext" ? (p.team && p.team.commune) : team.commune })));
+    sent.filter(p => p.statut === "acceptee" && p.annonce).forEach(p => ms.push({ gymnase: p.annonce.gymnase, stade: fmtOf(p.annonce) === "Futsal" ? "" : (p.annonce.lieu === "ext" ? team.terrain : p.annonce.team && p.annonce.team.terrain) || "", titre: (p.annonce.type === "tournoi" ? "Tournoi chez " : "vs ") + (p.annonce.team ? p.annonce.team.club : "?"), date: p.annonce.date, heure: p.annonce.heure, adv: p.annonce.team, lieu: { dom: "À l'extérieur", ext: "À domicile", ind: "Lieu à définir" }[p.annonce.lieu], chez: p.annonce.lieu === "dom" ? p.annonce.team.commune : p.annonce.lieu === "ext" ? team.commune : "" }));
+    ms.sort((x, y) => x.date.localeCompare(y.date));
+    const contacts = await Promise.all(ms.map(m => m.adv ? api.contactOf(m.adv.id).catch(() => null) : null));
+    const wait = sent.filter(p => p.statut === "en_attente" && p.annonce);
+    const cards = ms.map((m, i) => { const c = contacts[i];
+      return `<article class="card">${dateBox(m.date, m.heure)}<h3><span>${esc(m.titre)}</span></h3>
+        <div class="chips"><span class="chip y">${esc(m.lieu)}</span>${m.chez ? `<span class="chip">${esc(m.chez)}</span>` : ""}${gym(m)}</div>
+        <p class="msg">${esc(longDate(m.date))}</p>
+        ${c ? `<div class="contact"><b>${esc(c.nom)}</b>${c.tel ? `<span>${esc(c.tel)} · <a href="tel:${esc(String(c.tel).replace(/[^+0-9]/g, ""))}">Appeler</a></span>` : ""}${c.email ? `<span>${esc(c.email)}</span>` : ""}</div>` : ""}</article>`; }).join("");
+    const waits = wait.map(p => `<article class="card">${dateBox(p.annonce.date, p.annonce.heure)}<h3><span>${esc(p.annonce.team ? p.annonce.team.club : "")}</span></h3><span class="status wait">En attente de leur réponse</span><div class="act"><button class="btn ghost" data-act="cancel" data-id="${esc(p.id)}">Retirer ma proposition</button></div></article>`).join("");
+    return `<div class="section"><h1>Mes matchs</h1>
+      <div class="list">${cards || emptyBox("Pas encore de match validé", "Propose ton équipe sur une date libre, ou valide une proposition reçue sur tes annonces.", `<a class="btn" href="#trouver" style="margin-top:14px">Trouver un match</a>`)}</div>
+      ${waits ? `<h2 style="margin-top:28px">Mes propositions en attente</h2><div class="list">${waits}</div>` : ""}</div>`;
+  };
+
+  // --- radar
+  let ro;
+  function drawRadar() {
+    const s = $("#radar"); if (!s || !team) return;
+    const draw = () => {
+      const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+      const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 10;
+      const k = Math.cos(team.lat * Math.PI / 180);
+      const pts = (ui.list || []).map(a => {
+        const dx = (a.team.lng - team.lng) * 111.32 * k, dy = (a.team.lat - team.lat) * 110.57;
+        return { id: a.id, x: cx + dx / ui.rayon * R, y: cy - dy / ui.rayon * R, club: a.team.club };
+      });
+      const rings = [1, 2 / 3, 1 / 3].map(f => `<circle cx="${cx}" cy="${cy}" r="${R * f}" fill="none" stroke="rgba(255,255,255,${f === 1 ? .9 : .35})" stroke-width="${f === 1 ? 2 : 1.2}"/>`).join("");
+      const lbl = W > 200 ? [1, 2 / 3, 1 / 3].map(f => `<text x="${cx + 4}" y="${cy - R * f + 14}" fill="rgba(255,255,255,.75)" font-size="11" font-family="Inter">${Math.round(ui.rayon * f)} km</text>`).join("") : "";
+      s.innerHTML = `<line x1="${cx - R}" y1="${cy}" x2="${cx + R}" y2="${cy}" stroke="rgba(255,255,255,.35)" stroke-width="1.2"/>${rings}${lbl}
+        ${pts.map(p => `<g data-act="jump" data-id="${esc(p.id)}" style="cursor:pointer"><circle cx="${p.x}" cy="${p.y}" r="12" fill="transparent"/><circle cx="${p.x}" cy="${p.y}" r="6.5" fill="#d6ee2a" stroke="#0a5227" stroke-width="2"><title>${esc(p.club)}</title></circle></g>`).join("")}
+        <circle cx="${cx}" cy="${cy}" r="9" fill="#fff"/><circle cx="${cx}" cy="${cy}" r="4" fill="#0f6b34"/>`;
+    };
+    if (ro) ro.disconnect();
+    ro = new ResizeObserver(draw); ro.observe(s);
+  }
+
+  // --- rendu principal
+  let renderSeq = 0;
+  async function render() {
+    const seq = ++renderSeq;
+    header();
+    let html;
+    try {
+      if (!api) html = `<p class="pad muted">Chargement…</p>`;
+      else if (LEGAL.includes(route())) html = V.legal(route());
+      else if (api.recovery) html = V.newpass();
+      else if (api.mode === "live" && user && !(user.user_metadata && user.user_metadata.cgu_acceptees)) html = V.consent();
+      else if (api.mode === "live" && !user) html = V.auth();
+      else if (!team) html = await V.equipe();
+      else html = await V[route()]();
+    } catch (e) {
+      html = `<div class="section">${emptyBox("Oups, ça n'a pas chargé", esc(e.message || "Erreur inconnue"), `<button class="btn" data-act="retry" style="margin-top:14px">Réessayer</button>`)}</div>`;
+    }
+    if (seq !== renderSeq) return;
+    view.innerHTML = html;
+    header();
+    if (team && route() === "trouver") drawRadar();
+    badge().catch(() => {});
+    updateInstall();
+  }
+
+  // --- événements
+  view.addEventListener("click", async e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const id = b.dataset.id, act = b.dataset.act;
+    try {
+      if (act === "open") { ui.open = id; await render(); const f = document.querySelector(`#c-${CSS.escape(id)} textarea`); f && f.focus(); }
+      else if (act === "close") { ui.open = null; render(); }
+      else if (act === "jump") { const c = document.getElementById("c-" + id); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); c.classList.add("hl"); setTimeout(() => c.classList.remove("hl"), 1500); } }
+      else if (act === "accept") { busy(b, true); await api.accept(id); toast("Validé ! Le contact du club est dans Matchs."); render(); }
+      else if (act === "refuse") { busy(b, true); await api.refuse(id); toast("Proposition déclinée."); render(); }
+      else if (act === "cancel") { busy(b, true); await api.cancelProposition(id); toast("Proposition retirée."); render(); }
+      else if (act === "del") {
+        if (ui.confirmDel !== id) { ui.confirmDel = id; render(); return; }
+        ui.confirmDel = null; await api.deleteAnnonce(id); toast("Annonce supprimée."); render();
+      }
+      else if (act === "pick-commune") { ui.commune = ui.communes[Number(b.dataset.i)]; $("#commune").value = ui.commune.nom; $("#sugg").innerHTML = ""; $("#picked").textContent = "✓ " + ui.commune.nom + (ui.commune.dep ? " (" + ui.commune.dep + ")" : ""); }
+      else if (act === "auth-forgot") { ui.authMode = "forgot"; render(); }
+      else if (act === "auth-login") { ui.authMode = "login"; render(); }
+      else if (act === "auth-switch") { ui.authMode = ui.authMode === "login" ? "signup" : "login"; render(); }
+      else if (act === "reset") { api.reset(); team = null; ui.commune = null; toast("Démo réinitialisée."); go("equipe"); }
+      else if (act === "retry") render();
+      else if (act === "back") { if (history.length > 1) history.back(); else go("trouver"); }
+      else if (act === "accept-cgu") { busy(b, true); user = await api.acceptCgu(); render(); }
+      else if (act === "export") {
+        const data = await api.exportData();
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "footmatch-mes-donnees.json";
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast("Fichier téléchargé.");
+      }
+      else if (act === "logo-del") { busy(b, true); team = await api.removeLogo(); toast("Logo retiré."); render(); }
+    } catch (err) { busy(b, false); toast(err.message || "Erreur"); }
+  });
+
+  $("#who").addEventListener("click", async e => {
+    if (e.target.closest("[data-act=logout]")) { await api.signOut(); user = null; team = null; render(); }
+  });
+
+  let deb;
+  view.addEventListener("input", e => {
+    const t = e.target;
+    if (t.id === "commune") {
+      ui.commune = null; $("#picked").textContent = "";
+      clearTimeout(deb);
+      deb = setTimeout(async () => {
+        ui.communes = await FM.searchCommunes(t.value);
+        const sg = $("#sugg"); if (!sg) return;
+        sg.innerHTML = ui.communes.map((c, i) => `<button type="button" data-act="pick-commune" data-i="${i}">${esc(c.nom)}${c.dep ? ` <span class="muted">(${esc(c.dep)})</span>` : ""}</button>`).join("");
+      }, 250);
+    } else if (t.id === "rayon") {
+      $("#rv").textContent = t.value;
+    }
+  });
+  view.addEventListener("change", e => {
+    const t = e.target;
+    if (t.id === "rayon") { ui.rayon = Number(t.value); saveFiltres(); render(); }
+    if (t.id === "fcat") { ui.memeCat = t.checked; saveFiltres(); render(); }
+    if (t.id === "logo-in" && t.files && t.files[0]) {
+      const f = t.files[0]; t.value = "";
+      if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast("Format non pris en charge : JPG, PNG ou WebP."); return; }
+      if (f.size > 15 * 1024 * 1024) { toast("Image trop lourde (15 Mo maximum)."); return; }
+      toast("Envoi du logo…");
+      resizeLogo(f).then(blob => api.uploadLogo(blob)).then(tm => { team = tm; toast("Logo enregistré."); render(); }).catch(err => toast(frErr(err)));
+      return;
+    }
+    if (t.id === "ffmt") { ui.memeFormat = t.checked; saveFiltres(); render(); }
+    if (t.name === "format" && $("#b-gym")) { $("#b-gym").hidden = t.value !== "Futsal"; }
+    if (t.name === "type") { const tn = t.value === "tournoi"; $("#b-places").hidden = !tn; $("#b-lieu").hidden = tn; }
+  });
+
+  view.addEventListener("submit", async e => {
+    const f = e.target; const kind = f.dataset.form; if (!kind) return;
+    e.preventDefault();
+    const fd = new FormData(f), d = Object.fromEntries(fd);
+    const btn = f.querySelector("button[type=submit]"); busy(btn, true);
+    try {
+      if (kind === "delete") {
+        if ((d.confirm || "").trim().toUpperCase() !== "SUPPRIMER") throw new Error("Tape SUPPRIMER en majuscules pour confirmer.");
+        await api.deleteAccount();
+        user = null; team = null; ui.commune = null; ui.authMode = "login";
+        toast("Ton compte et toutes tes données ont été supprimés.");
+        go("trouver"); return;
+      } else if (kind === "forgot") {
+        await api.resetPassword(d.email.trim());
+        ui.authMode = "login"; render();
+        toast("Si un compte existe avec cet e-mail, un lien vient de partir. Vérifie aussi tes spams.");
+        return;
+      } else if (kind === "newpass") {
+        if (d.p1 !== d.p2) throw new Error("Les deux mots de passe ne sont pas identiques.");
+        user = await api.updatePassword(d.p1); team = await api.myTeam();
+        toast("Mot de passe modifié. Tu es connecté."); go("trouver"); return;
+      } else if (kind === "auth") {
+        if (ui.authMode === "login") { user = await api.signIn(d.email.trim(), d.password); team = await api.myTeam(); render(); }
+        else {
+          const r = await api.signUp(d.email.trim(), d.password, { cgu_acceptees: new Date().toISOString() });
+          if (r.needsConfirm) { toast("Compte créé : clique sur le lien reçu par e-mail, puis connecte-toi."); ui.authMode = "login"; render(); }
+          else { user = r.user; team = null; render(); }
+        }
+      } else if (kind === "team") {
+        if (!ui.commune) {
+          const typed = ($("#commune").value || "").trim();
+          const res = typed.length >= 2 ? (ui.communes.length ? ui.communes : await FM.searchCommunes(typed)) : [];
+          if (res.length) ui.commune = res[0];
+          else { $("#commune").focus(); throw new Error("Commune introuvable : tape les premières lettres et choisis-la dans la liste."); }
+        }
+        const first = !team;
+        team = await api.saveTeam({ club: d.club.trim(), categorie: d.categorie, format: d.format, niveau: Number(d.niveau), commune: ui.commune.nom, lat: ui.commune.lat, lng: ui.commune.lng, terrain: d.terrain.trim(), gymnase: (d.tgymnase || "").trim() || null },
+          { nom: d.nom.trim(), tel: d.tel.trim(), email: d.email.trim() });
+        toast(first ? "Équipe créée. Voici les matchs dispo autour de toi." : "Équipe enregistrée.");
+        go(first ? "trouver" : route());
+      } else if (kind === "annonce") {
+        const tn = d.type === "tournoi";
+        let nmin = Number(d.nmin), nmax = Number(d.nmax); if (nmin > nmax) [nmin, nmax] = [nmax, nmin];
+        const cats = fd.getAll("cats"); if (!cats.length) throw new Error("Coche au moins une catégorie.");
+        const ouv = { categories: cats, niveau_min: nmin === 0 && nmax === NIVEAUX.length - 1 ? null : nmin, niveau_max: nmin === 0 && nmax === NIVEAUX.length - 1 ? null : nmax };
+        const lieu = tn ? "dom" : d.lieu, gy = d.format === "Futsal" ? (d.gymnase || "").trim() : "";
+        if (d.format === "Futsal" && lieu !== "ext" && !gy) { $("#gy").focus(); throw new Error("Indique le gymnase où tu reçois."); }
+        await api.createAnnonce({ ...ouv, format: d.format, gymnase: gy || null, type: tn ? "tournoi" : "match", places: tn ? Math.min(32, Math.max(2, Number(d.places) || 4)) : 1, date: d.date, heure: d.heure, lieu, message: d.message.trim() });
+        toast(api.mode === "demo" ? "Annonce publiée. Un club fictif va répondre dans quelques secondes." : "Annonce publiée.");
+        go("annonces");
+      } else if (kind === "propose") {
+        await api.propose(f.dataset.id, d.message.trim());
+        ui.open = null; toast("Proposition envoyée au club."); render();
+      }
+    } catch (err) {
+      const msg = frErr(err);
+      toast(msg); busy(btn, false);
+      let box = f.querySelector(".ferr");
+      if (!box) { box = document.createElement("p"); box.className = "ferr"; box.setAttribute("role", "alert"); btn.insertAdjacentElement("afterend", box); }
+      box.textContent = msg;
+    }
+  });
+
+  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; window.scrollTo(0, 0); render(); });
+
+  // --- logo : recadrage carré 256 px
+  function resizeLogo(file) {
+    return new Promise((ok, ko) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const S = 256, c = document.createElement("canvas"); c.width = c.height = S;
+        const x = c.getContext("2d"), m = Math.min(img.naturalWidth, img.naturalHeight);
+        x.fillStyle = "#fff"; x.fillRect(0, 0, S, S);
+        x.drawImage(img, (img.naturalWidth - m) / 2, (img.naturalHeight - m) / 2, m, m, 0, 0, S, S);
+        URL.revokeObjectURL(url);
+        c.toBlob(b => b ? ok(b) : ko(new Error("Image illisible")), "image/jpeg", 0.85);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("Image illisible : essaie un autre fichier.")); };
+      img.src = url;
+    });
+  }
+
+  // --- appli installable
+  let installEvt = null;
+  const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installDismissed = () => { try { return localStorage.getItem("fm-install-x") === "1"; } catch (e) { return false; } };
+  function updateInstall() {
+    const box = $("#install"); if (!box) return;
+    const show = team && !isStandalone() && !installDismissed() && (installEvt || isIOS);
+    box.hidden = !show;
+    if (!show) return;
+    $("#install-go").hidden = !installEvt;
+    $("#install-how").textContent = installEvt ? "Accès direct depuis ton écran d'accueil, en plein écran." : "Touche le bouton Partager (carré avec une flèche), puis « Sur l'écran d'accueil ».";
+  }
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; updateInstall(); });
+  window.addEventListener("appinstalled", () => { installEvt = null; updateInstall(); toast("FootMatch est installé sur ton écran d'accueil."); });
+  $("#install-go").addEventListener("click", async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch (e) {}
+    installEvt = null; updateInstall();
+  });
+  $("#install-x").addEventListener("click", () => { try { localStorage.setItem("fm-install-x", "1"); } catch (e) {} updateInstall(); });
+  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js").catch(() => {}); } catch (e) {} }
+
+  // --- démarrage
+  (async () => {
+    const cfg = window.FM_CONFIG || {};
+    try {
+      api = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY ? await FM.createSupabaseApi(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : FM.createLocalApi();
+      user = await api.init();
+      team = user ? await api.myTeam() : null;
+      api.onChange(() => { if (!document.querySelector("form textarea:focus, form input:focus")) render(); else badge().catch(() => {}); });
+    } catch (e) {
+      view.innerHTML = `<div class="section">${emptyBox("Impossible de démarrer", esc(e.message), "")}</div>`;
+      return;
+    }
+    render();
+  })();
+}
