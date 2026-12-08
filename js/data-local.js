@@ -77,6 +77,7 @@ FM.createLocalApi = function () {
     },
     async removeLogo() { const me = myTeam(); me.logo_url = null; save(); return clone(me); },
     async isAdmin() { return false; },
+    async savePush() {}, async deletePush() {},
     async adminStats() { throw new Error("Indisponible en démo."); },
     async exportData() { const me = myTeam(); return { mode: "démo", equipe: me, contact: me ? mem.contacts[me.id] : null, annonces: await this.myAnnonces(), propositions_envoyees: await this.myPropositions() }; },
     async deleteAccount() { mem = seed(); save(); },

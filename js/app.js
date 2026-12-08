@@ -161,7 +161,7 @@
     </form></div>`;
 
   V.equipe = async () => {
-    const [c0, admin] = await Promise.all([api.myContact(), team ? api.isAdmin().catch(() => false) : false]);
+    const [c0, admin, push] = await Promise.all([api.myContact(), team ? api.isAdmin().catch(() => false) : false, team ? pushState() : "off"]);
     const c = c0 || {};
     const t = team || {};
     if (!ui.commune && t.commune) ui.commune = { nom: t.commune, lat: t.lat, lng: t.lng };
@@ -207,6 +207,8 @@
       <h2 style="margin-top:32px">Faire connaître FootMatch</h2>
       <p class="muted small" style="margin-top:6px">Plus il y a de clubs, plus il y a de matchs.</p>
       <div class="act" style="margin-top:12px"><button class="btn acc" type="button" data-share="open">Partager FootMatch 😉</button></div>
+      <h2 style="margin-top:32px">Notifications sur ce téléphone</h2>
+      ${pushBlock(push)}
       ${admin ? `<h2 style="margin-top:32px">Administration</h2><div class="act" style="margin-top:12px"><a class="btn" href="#admin">Tableau de bord FootMatch</a></div>` : ""}
       <div class="danger-zone">
         <h3>Supprimer mon compte</h3>
@@ -420,6 +422,8 @@
         const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }));
         a.download = "footmatch-inscrits-" + todayISO() + ".csv"; document.body.appendChild(a); a.click(); a.remove();
       }
+      else if (act === "push-on") { busy(b, true); try { await pushOn(); toast("Notifications activées 🔔"); } catch (err) { toast(frErr(err)); } render(); }
+      else if (act === "push-off") { busy(b, true); try { await pushOff(); toast("Notifications désactivées sur ce téléphone."); } catch (err) { toast(frErr(err)); } render(); }
       else if (act === "edit-cancel") { ui.edit = null; go("annonces"); }
       else if (act === "del") {
         if (ui.confirmDel !== id) { ui.confirmDel = id; render(); return; }
@@ -572,6 +576,43 @@
       img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("Image illisible : essaie un autre fichier.")); };
       img.src = url;
     });
+  }
+
+  // --- notifications push
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  async function pushState() {
+    if (api.mode !== "live") return "demo";
+    if (!pushSupported()) return isIOS && !isStandalone() ? "ios-install" : "unsupported";
+    if (Notification.permission === "denied") return "denied";
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      return sub ? "on" : "off";
+    } catch (e) { return "off"; }
+  }
+  function pushBlock(st) {
+    const p = t => `<p class="muted small" style="margin-top:6px">${t}</p>`;
+    if (st === "on") return p("✅ Activées : tu es prévenu dès qu'un club se propose, qu'un match est validé ou qu'une annonce change.") + `<div class="act" style="margin-top:12px"><button class="btn ghost" type="button" data-act="push-off">Désactiver sur ce téléphone</button></div>`;
+    if (st === "off") return p("Sois prévenu tout de suite quand un club se propose, qu'un match est validé ou qu'une annonce change. Les e-mails continuent en parallèle.") + `<div class="act" style="margin-top:12px"><button class="btn acc" type="button" data-act="push-on">🔔 Activer les notifications</button></div>`;
+    if (st === "ios-install") return p("Sur iPhone, les notifications ne marchent que si FootMatch est installé : touche le bouton Partager (carré avec une flèche), puis « Sur l'écran d'accueil ». Ouvre ensuite FootMatch depuis l'icône et reviens ici.");
+    if (st === "denied") return p("Les notifications sont bloquées pour footmatch.fr. Autorise-les dans les réglages de ton navigateur (icône à gauche de l'adresse, ou Réglages du téléphone), puis recharge la page.");
+    if (st === "demo") return p("Disponible sur footmatch.fr, avec ton compte.");
+    return p("Ton navigateur ne gère pas les notifications. Essaie avec Chrome (Android) ou Safari (iPhone, appli installée).");
+  }
+  const b64u = s => { const p = "=".repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  async function pushOn() {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("Notifications non autorisées. Tu peux les autoriser dans les réglages de ton navigateur.");
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(window.FM_CONFIG.VAPID_PUBLIC_KEY) });
+    try { await api.savePush(sub.toJSON()); }
+    catch (e) { await sub.unsubscribe().catch(() => {}); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(window.FM_CONFIG.VAPID_PUBLIC_KEY) }); await api.savePush(sub.toJSON()); }
+  }
+  async function pushOff() {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) { await api.deletePush(sub.endpoint).catch(() => {}); await sub.unsubscribe(); }
   }
 
   // --- appli installable
