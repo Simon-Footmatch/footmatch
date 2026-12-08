@@ -121,6 +121,8 @@ FM.createSupabaseApi = async function (url, key) {
       notify();
     },
     async cancelProposition(id) { chk(await sb.from("propositions").delete().eq("id", id)); notify(); },
+    async isAdmin() { const { data, error } = await sb.rpc("fm_est_admin"); return !error && data === true; },
+    async adminStats() { return chk(await sb.rpc("fm_admin_stats")); },
     async accept(propId) { chk(await sb.rpc("accepter_proposition", { p_id: propId })); notify(); },
     async refuse(propId) { chk(await sb.from("propositions").update({ statut: "refusee" }).eq("id", propId)); notify(); },
     async contactOf(teamId) { return chk(await sb.from("team_contacts").select("*").eq("team_id", teamId).maybeSingle()); }

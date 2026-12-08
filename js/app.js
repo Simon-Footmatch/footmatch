@@ -15,7 +15,7 @@
   const fmtOf = a => a.format || (a.team ? a.team.format : "");
   const gym = a => a.gymnase ? `<span class="chip wrap">Gymnase : ${esc(a.gymnase)}</span>` : (a.stade && a.lieu !== "ext" ? `<span class="chip wrap">Stade : ${esc(a.stade)}</span>` : "");
   const withStade = (a, t) => Object.assign({}, a, { stade: (fmtOf(a) !== "Futsal" && t && t.terrain) || "" });
-  const ROUTES = ["trouver", "publier", "annonces", "matchs", "equipe", "mentions", "confidentialite", "cgu"];
+  const ROUTES = ["trouver", "publier", "annonces", "matchs", "equipe", "admin", "mentions", "confidentialite", "cgu"];
   const LEGAL = ["mentions", "confidentialite", "cgu"];
 
   let api = null, user = null, team = null, unsub = null;
@@ -161,7 +161,8 @@
     </form></div>`;
 
   V.equipe = async () => {
-    const c = (await api.myContact()) || {};
+    const [c0, admin] = await Promise.all([api.myContact(), team ? api.isAdmin().catch(() => false) : false]);
+    const c = c0 || {};
     const t = team || {};
     if (!ui.commune && t.commune) ui.commune = { nom: t.commune, lat: t.lat, lng: t.lng };
     const first = !team;
@@ -206,6 +207,7 @@
       <h2 style="margin-top:32px">Faire connaître FootMatch</h2>
       <p class="muted small" style="margin-top:6px">Plus il y a de clubs, plus il y a de matchs.</p>
       <div class="act" style="margin-top:12px"><button class="btn acc" type="button" data-share="open">Partager FootMatch 😉</button></div>
+      ${admin ? `<h2 style="margin-top:32px">Administration</h2><div class="act" style="margin-top:12px"><a class="btn" href="#admin">Tableau de bord FootMatch</a></div>` : ""}
       <div class="danger-zone">
         <h3>Supprimer mon compte</h3>
         <p class="small" style="margin:6px 0 10px">Ton compte, ton équipe, ton contact, ton logo, tes annonces et tes propositions seront définitivement effacés. Les clubs avec qui tu avais validé un match n'auront plus accès à tes coordonnées.</p>
@@ -286,6 +288,27 @@
       <button class="btn full" type="submit">${e ? "Enregistrer les modifications" : "Publier"}</button>
       ${e ? `<button class="btn ghost full" type="button" data-act="edit-cancel" style="margin-top:10px">Annuler</button>` : ""}
     </form></div>`;
+  };
+
+  // --- tableau de bord admin (protégé côté serveur par fm_admin_stats)
+  V.admin = async () => {
+    let s;
+    try { s = await api.adminStats(); }
+    catch (e) { return `<div class="section">${emptyBox("Accès réservé", "Cette page est réservée à l'administrateur de FootMatch.", `<a class="btn" href="#trouver" style="margin-top:14px">Retour</a>`)}</div>`; }
+    ui.adminData = s;
+    const d = v => v ? new Date(v).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "—";
+    const tile = (n, l) => `<div class="kpi"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
+    const max = Math.max(1, ...s.par_categorie.map(x => x.n));
+    const bars = arr => arr.map(x => `<div class="bar-row"><span>${esc(x.cat || x.commune || "—")}</span><div class="bar-track"><i style="width:${Math.round(x.n / max * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join("");
+    const rows = s.inscrits.map(u => `<tr><td>${esc(u.club || "— pas d'équipe —")}<br><span class="muted small">${esc(u.email)}</span></td><td>${esc(u.categorie || "")}</td><td>${esc(u.commune || "")}</td><td>${d(u.created_at)}</td><td>${d(u.last_sign_in_at)}</td><td>${esc(u.annonces)}</td></tr>`).join("");
+    return `<div class="section">
+      <div class="head"><h1>Tableau de bord</h1><button class="btn ghost" type="button" data-act="admin-csv">Export CSV</button></div>
+      <div class="kpis">${tile(s.comptes, "comptes")}${tile("+" + s.comptes_7j, "sur 7 jours")}${tile(s.equipes, "équipes")}${tile(s.annonces_ouvertes, "annonces ouvertes")}${tile(s.annonces, "annonces au total")}${tile(s.propositions, "propositions")}${tile(s.matchs_valides, "matchs validés")}</div>
+      <h2 style="margin-top:28px">Équipes par catégorie</h2><div class="bars">${bars(s.par_categorie)}</div>
+      <h2 style="margin-top:28px">Communes (top 15)</h2><div class="bars">${(() => { const m = Math.max(1, ...s.par_commune.map(x => x.n)); return s.par_commune.map(x => `<div class="bar-row"><span>${esc(x.commune)}</span><div class="bar-track"><i style="width:${Math.round(x.n / m * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join(""); })()}</div>
+      <h2 style="margin-top:28px">Inscrits (${esc(s.inscrits.length)})</h2>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Club / e-mail</th><th>Cat.</th><th>Commune</th><th>Inscrit</th><th>Vu</th><th>Ann.</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </div>`;
   };
 
   V.annonces = async () => {
@@ -390,6 +413,13 @@
       else if (act === "refuse") { busy(b, true); await api.refuse(id); toast("Proposition déclinée."); render(); }
       else if (act === "cancel") { busy(b, true); await api.cancelProposition(id); toast("Proposition retirée."); render(); }
       else if (act === "edit") { const a = (ui.mesAnnonces || []).find(x => x.id === id); if (a) { ui.edit = a; go("publier"); } }
+      else if (act === "admin-csv" && ui.adminData) {
+        const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+        const lines = [["Club", "E-mail", "Catégorie", "Commune", "Inscrit le", "Dernière connexion", "Annonces"].map(q).join(";")]
+          .concat(ui.adminData.inscrits.map(u => [u.club, u.email, u.categorie, u.commune, u.created_at ? u.created_at.slice(0, 10) : "", u.last_sign_in_at ? u.last_sign_in_at.slice(0, 10) : "", u.annonces].map(q).join(";")));
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }));
+        a.download = "footmatch-inscrits-" + todayISO() + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+      }
       else if (act === "edit-cancel") { ui.edit = null; go("annonces"); }
       else if (act === "del") {
         if (ui.confirmDel !== id) { ui.confirmDel = id; render(); return; }
