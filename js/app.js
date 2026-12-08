@@ -49,7 +49,11 @@
     if (a.niveau_min != null || a.niveau_max != null) h += `<span class="chip">Niveau ${esc(niv(a.niveau_min ?? 0))} à ${esc(niv(a.niveau_max ?? NIVEAUX.length - 1))}</span>`;
     return h;
   };
-  const compatible = a => { const l = team.niveau ?? 0; return catsOf(a).includes(cat(team.categorie)) && (a.niveau_min == null || l >= a.niveau_min) && (a.niveau_max == null || l <= a.niveau_max); };
+  // Jeunes : une équipe peut jouer contre la catégorie juste au-dessus (surclassement). Pas pour Seniors, Vétérans, Féminines.
+  const JEUNES = ["U9", "U11", "U13", "U15", "U17", "U19"];
+  const catAuDessus = c => { const i = JEUNES.indexOf(c); return i >= 0 && i < JEUNES.length - 1 ? JEUNES[i + 1] : null; };
+  const surclasse = a => { const up = catAuDessus(cat(team.categorie)); const cs = catsOf(a); return !!up && !cs.includes(cat(team.categorie)) && cs.includes(up); };
+  const compatible = a => { const l = team.niveau ?? 0; return (catsOf(a).includes(cat(team.categorie)) || surclasse(a)) && (a.niveau_min == null || l >= a.niveau_min) && (a.niveau_max == null || l <= a.niveau_max); };
   const opts = (arr, cur, useIndex) => arr.map((v, i) => `<option value="${useIndex ? i : esc(v)}"${(useIndex ? i === Number(cur) : v === cur) ? " selected" : ""}>${esc(v)}</option>`).join("");
   let tt;
   function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 3200); }
@@ -224,7 +228,7 @@
       else act = `<button class="btn acc" data-act="open" data-id="${esc(a.id)}">${a.type === "tournoi" ? "Inscrire mon équipe" : "Je suis partant"}</button>`;
       return `<article class="card" id="c-${esc(a.id)}">${dateBox(a.date, a.heure)}
         <h3><span class="who-c">${av(a.team)}${esc(a.team.club)}</span><span class="km">${Math.round(a.km)} km</span></h3>
-        <div class="chips">${a.type === "tournoi" ? `<span class="chip y">Tournoi · ${esc(a.places)} équipes</span>` : ""}<span class="chip">${esc(cat(a.team.categorie))}</span>${ouvert(a)}<span class="chip">${esc(fmtOf(a))}</span><span class="chip${close ? " y" : ""}">${esc(niv(a.team.niveau))}${close ? " · niveau proche" : ""}</span><span class="chip">${esc(LIEUX[a.lieu] || "")} · ${esc(a.team.commune)}</span>${gym(withStade(a, a.team))}</div>
+        <div class="chips">${a.type === "tournoi" ? `<span class="chip y">Tournoi · ${esc(a.places)} équipes</span>` : ""}<span class="chip">${esc(cat(a.team.categorie))}</span>${surclasse(a) ? `<span class="chip y">Surclassement</span>` : ""}${ouvert(a)}<span class="chip">${esc(fmtOf(a))}</span><span class="chip${close ? " y" : ""}">${esc(niv(a.team.niveau))}${close ? " · niveau proche" : ""}</span><span class="chip">${esc(LIEUX[a.lieu] || "")} · ${esc(a.team.commune)}</span>${gym(withStade(a, a.team))}</div>
         <p class="msg">${esc(a.message)}</p>
         <div class="act">${act}</div></article>`;
     }).join("");
