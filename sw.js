@@ -1,5 +1,5 @@
 // FootMatch — service worker : réseau d'abord (toujours la dernière version), cache en secours hors connexion
-const CACHE = "footmatch-v13";
+const CACHE = "footmatch-v14";
 const SHELL = ["/", "/index.html", "/styles.css", "/js/config.js", "/js/communes.js", "/js/data-local.js", "/js/data-supabase.js", "/js/legal.js", "/js/app.js", "/icons/icon-192.png"];
 
 self.addEventListener("install", e => {

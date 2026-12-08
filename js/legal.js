@@ -13,7 +13,7 @@ window.FM = window.FM || {};
 <p>Contact : <b>${CONTACT}</b></p>
 <p>Directeur de la publication : Simon Fisseau.</p>
 <h2>Hébergement</h2>
-<p><b>Site et application :</b> Netlify, Inc., 101 2nd Street, Suite 575, San Francisco, CA 94105, États-Unis (www.netlify.com).</p>
+<p><b>Site et application :</b> GitHub, Inc. (service GitHub Pages), 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis (pages.github.com).</p>
 <p><b>Base de données et comptes :</b> Supabase, Inc. (www.supabase.com), données hébergées dans une région Europe.</p>
 <h2>Propriété intellectuelle</h2>
 <p>Le nom FootMatch, le logo, le design et le code de l'application sont la propriété de l'éditeur. Toute reproduction sans autorisation est interdite. Les informations publiées par les clubs (nom, annonces, logo) restent sous leur responsabilité.</p>
@@ -45,7 +45,7 @@ window.FM = window.FM || {};
 <ul>
 <li><b>Les clubs inscrits</b> voient ta fiche équipe (nom, catégorie, format, niveau, commune, logo) et tes annonces.</li>
 <li><b>Ton contact (nom, téléphone, e-mail)</b> n'est visible que par le club avec qui tu valides un match ou que tu inscris à ton tournoi.</li>
-<li><b>Les prestataires techniques</b> qui font fonctionner le service, uniquement pour ce besoin : Supabase (base de données et comptes, région Europe), Netlify (hébergement du site), Resend (envoi des e-mails), OVH (nom de domaine et messagerie). La saisie d'une commune interroge l'API publique geo.api.gouv.fr de l'État.</li>
+<li><b>Les prestataires techniques</b> qui font fonctionner le service, uniquement pour ce besoin : Supabase (base de données et comptes, région Europe), GitHub (hébergement du site), Resend (envoi des e-mails), OVH (nom de domaine et messagerie). Si tu actives les notifications, elles transitent par le service de notification de ton navigateur ou de ton téléphone (Google, Apple ou Mozilla). La saisie d'une commune interroge l'API publique geo.api.gouv.fr de l'État.</li>
 </ul>
 <p>Certains de ces prestataires sont établis aux États-Unis. Les transferts de données correspondants sont encadrés par les garanties prévues par le RGPD (notamment les clauses contractuelles types de la Commission européenne).</p>
 <h2>Durée de conservation</h2>
