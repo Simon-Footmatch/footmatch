@@ -163,3 +163,21 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .tbl-wrap{overflow-x:auto;margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:14px}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl th,.tbl td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 .tbl th{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
+/* plusieurs équipes */
+.who{position:relative}
+.who .team-btn{display:inline-flex;align-items:center;gap:6px;border:0;padding:4px 8px 4px 4px;border-radius:99px;background:rgba(255,255,255,.12)}
+.who .team-btn span{max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who .team-btn i{font-style:normal;font-size:11px;opacity:.8}
+.team-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:50;background:#fff;color:var(--ink);border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.22);min-width:250px;max-width:88vw;padding:6px;text-align:left}
+.who .team-menu button{display:flex;align-items:center;gap:10px;width:100%;color:var(--ink);border:0;border-radius:10px;padding:8px 10px;text-align:left;min-height:44px}
+.who .team-menu button:hover,.who .team-menu button.on{background:#eef4ef}
+.team-menu span{flex:1;font-size:14px;font-weight:600}.team-menu small{display:block;font-weight:400;color:var(--mute);font-size:12px}
+.plus{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--acc);color:var(--accink);font-weight:700;flex:none}
+.teams-list{display:grid;gap:8px;margin-top:14px}
+.team-chip{display:flex;align-items:center;gap:10px;width:100%;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
+.team-chip.on{border-color:#0f6b34;box-shadow:0 0 0 1px #0f6b34 inset}
+.team-chip.add{border-style:dashed}
+.team-chip b{display:block;font-size:15px}.team-chip small{display:block;color:var(--mute);font-size:13px}
+@media(max-width:480px){.who .team-btn span{max-width:28vw}}
+.team-menu .av,.team-menu .plus{flex:none}
+.who .team-menu span:not(.av):not(.plus){max-width:none;white-space:normal;overflow:visible}

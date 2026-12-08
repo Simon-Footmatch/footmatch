@@ -43,7 +43,8 @@ FM.createLocalApi = function () {
   if (!mem || !mem.teams) mem = seed();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) {} listeners.forEach(f => f()); };
 
-  const myTeam = () => mem.teams.find(t => t.owner === ME) || null;
+  const mine = () => mem.teams.filter(t => t.owner === ME);
+  const myTeam = () => mine().find(t => t.id === mem.active) || mine()[0] || null;
   const teamById = id => mem.teams.find(t => t.id === id) || null;
 
   function simulateReply(annonce) {
@@ -69,6 +70,20 @@ FM.createLocalApi = function () {
     reset() { mem = seed(); save(); },
 
     async myTeam() { return clone(myTeam()); },
+    get teams() { return clone(mine()); },
+    async setTeam(id) { if (mine().some(t => t.id === id)) { mem.active = id; save(); } return clone(myTeam()); },
+    async createTeam(t, contact) {
+      const me = Object.assign({}, t, { id: uid(), owner: ME });
+      mem.teams.push(me); mem.contacts[me.id] = Object.assign({ team_id: me.id }, contact); mem.active = me.id; save(); return clone(me);
+    },
+    async deleteTeam() {
+      const me = myTeam(); if (!me) return null;
+      const ids = mem.annonces.filter(a => a.team_id === me.id).map(a => a.id);
+      mem.propositions = mem.propositions.filter(p => p.team_id !== me.id && !ids.includes(p.annonce_id));
+      mem.annonces = mem.annonces.filter(a => a.team_id !== me.id);
+      mem.teams = mem.teams.filter(t => t.id !== me.id); delete mem.contacts[me.id]; mem.active = null; save();
+      return clone(myTeam());
+    },
     async acceptCgu() { return { id: ME, user_metadata: { cgu_acceptees: true } }; },
     async uploadLogo(blob) {
       const me = myTeam();

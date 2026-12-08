@@ -17,21 +17,31 @@ FM.createSupabaseApi = async function (url, key) {
   // pas quand une messagerie ouvre le lien automatiquement pour l'analyser)
   const qp = new URLSearchParams(location.search);
   let resetToken = qp.get("reset"), confirmToken = qp.get("confirm");
+  // ?t=<équipe> : lien d'e-mail ou de notification qui ouvre directement la bonne équipe
+  const askedTeam = qp.get("t");
+  if (askedTeam) { try { localStorage.setItem("fm-team", askedTeam); } catch (e) {} }
   if (resetToken) recovery = true;
-  if (authError || resetToken || confirmToken) { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+  if (authError || resetToken || confirmToken || askedTeam) { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
   const sb = window.supabase.createClient(url, key, { auth: { flowType: "implicit", detectSessionInUrl: true, persistSession: true } });
   const listeners = new Set();
-  let user = null, team = null;
+  let user = null, team = null, teams = [];
   const iso = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   const notify = () => listeners.forEach(f => f());
   sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") { recovery = true; notify(); } });
 
+  // Un compte peut gérer plusieurs équipes : « team » est l'équipe active (mémorisée sur l'appareil)
+  const savedTeam = () => { try { return localStorage.getItem("fm-team"); } catch (e) { return null; } };
+  const rememberTeam = id => { try { id ? localStorage.setItem("fm-team", id) : localStorage.removeItem("fm-team"); } catch (e) {} };
   async function loadTeam() {
-    if (!user) { team = null; return null; }
-    team = chk(await sb.from("teams").select("*").eq("owner", user.id).maybeSingle());
+    if (!user) { team = null; teams = []; return null; }
+    teams = chk(await sb.from("teams").select("*").eq("owner", user.id).order("created_at"));
+    const want = (team && team.id) || savedTeam();
+    team = teams.find(t => t.id === want) || teams[0] || null;
+    rememberTeam(team && team.id);
     return team;
   }
+  const logoPath = () => user.id + "/" + team.id + ".jpg";
 
   // Temps réel : on rafraîchit l'écran quand une annonce ou une proposition change
   sb.channel("fm").on("postgres_changes", { event: "*", schema: "public", table: "propositions" }, notify)
@@ -60,41 +70,64 @@ FM.createSupabaseApi = async function (url, key) {
       user = d.session ? d.user : null;
       return { user, needsConfirm: !d.session };
     },
-    async signOut() { await sb.auth.signOut(); user = null; team = null; },
+    async signOut() { await sb.auth.signOut(); user = null; team = null; teams = []; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
 
     async myTeam() { return loadTeam(); },
+    get teams() { return teams.slice(); },
+    async setTeam(id) { const t = teams.find(x => x.id === id); if (t) { team = t; rememberTeam(id); } return team; },
+    async createTeam(t, contact) {
+      const created = chk(await sb.from("teams").insert(Object.assign({}, t, { owner: user.id })).select().single());
+      chk(await sb.from("team_contacts").upsert(Object.assign({ team_id: created.id }, contact)));
+      team = created; rememberTeam(created.id); await loadTeam(); return team;
+    },
+    async deleteTeam() {
+      if (!team) return null;
+      try { await sb.storage.from("logos").remove([logoPath()]); } catch (e) {}
+      chk(await sb.from("teams").delete().eq("id", team.id));
+      team = null; rememberTeam(null); await loadTeam(); notify(); return team;
+    },
     async acceptCgu() {
       const d = chk(await sb.auth.updateUser({ data: { cgu_acceptees: new Date().toISOString() } }));
       user = d.user || user; return user;
     },
     async uploadLogo(blob) {
-      const path = user.id + "/logo.jpg";
+      const path = logoPath();
       chk(await sb.storage.from("logos").upload(path, blob, { upsert: true, contentType: "image/jpeg", cacheControl: "3600" }));
       const url = sb.storage.from("logos").getPublicUrl(path).data.publicUrl + "?v=" + Date.now();
       team = chk(await sb.from("teams").update({ logo_url: url }).eq("id", team.id).select().single());
       return team;
     },
     async removeLogo() {
-      await sb.storage.from("logos").remove([user.id + "/logo.jpg"]);
+      await sb.storage.from("logos").remove([logoPath()]);
       team = chk(await sb.from("teams").update({ logo_url: null }).eq("id", team.id).select().single());
       return team;
     },
     async exportData() {
-      const [contact, annonces, propositions] = await Promise.all([this.myContact(), this.myAnnonces(), this.myPropositions()]);
-      return { exporte_le: new Date().toISOString(), compte: { email: user.email, cree_le: user.created_at, cgu_acceptees: user.user_metadata && user.user_metadata.cgu_acceptees }, equipe: team, contact, annonces, propositions_envoyees: propositions };
+      const equipes = [];
+      for (const t of teams) {
+        const [c, an, pr] = await Promise.all([
+          sb.from("team_contacts").select("*").eq("team_id", t.id).maybeSingle().then(chk),
+          sb.from("annonces").select("*, propositions(*)").eq("team_id", t.id).then(chk),
+          sb.from("propositions").select("*").eq("team_id", t.id).then(chk)]);
+        equipes.push({ equipe: t, contact: c, annonces: an, propositions_envoyees: pr });
+      }
+      return { exporte_le: new Date().toISOString(), compte: { email: user.email, cree_le: user.created_at, cgu_acceptees: user.user_metadata && user.user_metadata.cgu_acceptees }, equipes };
     },
     async deleteAccount() {
-      try { await sb.storage.from("logos").remove([user.id + "/logo.jpg"]); } catch (e) {}
+      try {
+        const { data: files } = await sb.storage.from("logos").list(user.id);
+        if (files && files.length) await sb.storage.from("logos").remove(files.map(f => user.id + "/" + f.name));
+      } catch (e) {}
       chk(await sb.rpc("supprimer_mon_compte"));
       try { await sb.auth.signOut(); } catch (e) {}
-      user = null; team = null;
+      user = null; team = null; teams = [];
     },
     async saveTeam(t, contact) {
-      const row = Object.assign({}, t, { owner: user.id });
-      if (team) row.id = team.id;
-      team = chk(await sb.from("teams").upsert(row, { onConflict: "owner" }).select().single());
+      if (!team) return this.createTeam(t, contact);
+      team = chk(await sb.from("teams").update(t).eq("id", team.id).select().single());
       chk(await sb.from("team_contacts").upsert(Object.assign({ team_id: team.id }, contact)));
+      teams = teams.map(x => x.id === team.id ? team : x);
       return team;
     },
     async myContact() { if (!team) return null; return chk(await sb.from("team_contacts").select("*").eq("team_id", team.id).maybeSingle()); },
@@ -121,9 +154,10 @@ FM.createSupabaseApi = async function (url, key) {
       notify();
     },
     async cancelProposition(id) { chk(await sb.from("propositions").delete().eq("id", id)); notify(); },
+    // Un téléphone reçoit les notifications de toutes les équipes du compte
     async savePush(j) {
-      if (!team) throw new Error("Crée d'abord ton équipe.");
-      chk(await sb.from("push_subs").upsert({ team_id: team.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: "endpoint" }));
+      if (!teams.length) throw new Error("Crée d'abord ton équipe.");
+      chk(await sb.from("push_subs").upsert(teams.map(t => ({ team_id: t.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth })), { onConflict: "team_id,endpoint" }));
     },
     async deletePush(endpoint) { chk(await sb.from("push_subs").delete().eq("endpoint", endpoint)); },
     async isAdmin() { const { data, error } = await sb.rpc("fm_est_admin"); return !error && data === true; },

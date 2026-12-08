@@ -68,7 +68,11 @@
     const w = $("#who");
     const bits = [];
     if (api && api.mode === "demo") bits.push(`<span class="mode">Démo</span>`);
-    if (team) bits.push(`${av(team, "sm")}<span>${esc(team.club)}</span>`);
+    if (team) {
+      const mes = api.teams || [];
+      bits.push(`<button type="button" class="team-btn" data-act="team-menu" aria-haspopup="true" aria-expanded="${ui.teamMenu ? "true" : "false"}">${av(team, "sm")}<span>${mes.length > 1 ? `${esc(cat(team.categorie))} · ` : ""}${esc(team.club)}</span><i aria-hidden="true">▾</i></button>`);
+      if (ui.teamMenu) bits.push(`<div class="team-menu" role="menu">${mes.map(x => `<button type="button" role="menuitem" data-act="team-pick" data-id="${esc(x.id)}" class="${x.id === team.id ? "on" : ""}">${av(x, "sm")}<span>${esc(x.club)}<small>${esc(cat(x.categorie))} · ${esc(x.format)}</small></span>${x.id === team.id ? "✓" : ""}</button>`).join("")}<button type="button" role="menuitem" data-act="team-add"><span class="plus">+</span><span>Ajouter une équipe</span></button></div>`);
+    }
     if (api && api.mode === "live" && user) bits.push(`<button data-act="logout">Déconnexion</button>`);
     w.innerHTML = bits.join("");
     document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.dataset.r === route()));
@@ -161,15 +165,23 @@
     </form></div>`;
 
   V.equipe = async () => {
+    const nouv = !!(team && ui.newTeam);
     const [c0, admin, push] = await Promise.all([api.myContact(), team ? api.isAdmin().catch(() => false) : false, team ? pushState() : "off"]);
     const c = c0 || {};
-    const t = team || {};
+    // Nouvelle équipe : on reprend le club, le terrain et le contact de l'équipe active, la catégorie est à choisir
+    const t = nouv ? { club: team.club, commune: team.commune, lat: team.lat, lng: team.lng, terrain: team.terrain, gymnase: team.gymnase, niveau: team.niveau, alertes: team.alertes, alertes_rayon: team.alertes_rayon } : (team || {});
     if (!ui.commune && t.commune) ui.commune = { nom: t.commune, lat: t.lat, lng: t.lng };
-    const first = !team;
+    const first = !team, simple = first || nouv;
+    const mes = api.teams || [];
+    const liste = !first && !nouv ? `<div class="teams-list">${mes.map(x => `<button type="button" class="team-chip${x.id === team.id ? " on" : ""}" data-act="team-switch" data-id="${esc(x.id)}">${av(x, "sm")}<span><b>${esc(x.club)}</b><small>${esc(cat(x.categorie))} · ${esc(x.format)}</small></span></button>`).join("")}
+        <button type="button" class="team-chip add" data-act="team-new"><span class="plus">+</span><span><b>Ajouter une équipe</b><small>autre catégorie, équipe B…</small></span></button></div>` : "";
     return `<div class="section">
-      <div class="head"><h1>${first ? "Présente ton équipe" : "Mon équipe"}</h1></div>
+      <div class="head"><h1>${first ? "Présente ton équipe" : nouv ? "Nouvelle équipe" : mes.length > 1 ? "Mes équipes" : "Mon équipe"}</h1></div>
       ${first ? `<p class="muted">Ces infos servent à te proposer des adversaires proches et de niveau comparable. Ton contact n'est montré qu'au club avec qui tu valides un match.</p>` : ""}
-      <form data-form="team">
+      ${nouv ? `<p class="muted">Ajoute une autre équipe à ton compte (autre catégorie, équipe B…). Tu passeras de l'une à l'autre d'un clic, en haut de l'écran.</p>` : ""}
+      ${liste}
+      ${liste && mes.length > 1 ? `<h2 style="margin-top:26px">${esc(team.club)} · ${esc(cat(team.categorie))}</h2>` : ""}
+      <form data-form="team"${nouv ? ' data-new="1"' : ""}>
         <label for="club">Nom du club</label><input id="club" name="club" required maxlength="60" value="${esc(t.club)}" placeholder="ex. ES Sains-Saint-Fuscien">
         <div class="row">
           <div><label for="cat">Catégorie</label><select id="cat" name="categorie">${opts(CATS, cat(t.categorie) || "Seniors")}</select></div>
@@ -191,9 +203,10 @@
           <div><label for="ct">Téléphone</label><input id="ct" name="tel" type="tel" maxlength="20" value="${esc(c.tel)}" autocomplete="tel"></div>
           <div><label for="ce">E-mail</label><input id="ce" name="email" type="email" maxlength="80" value="${esc(c.email)}" autocomplete="email"></div>
         </div>
-        <button class="btn full" type="submit">${first ? "Créer mon équipe" : "Enregistrer"}</button>
+        <button class="btn full" type="submit">${first ? "Créer mon équipe" : nouv ? "Créer cette équipe" : "Enregistrer"}</button>
+        ${nouv ? `<button class="btn ghost full" type="button" data-act="team-new-cancel" style="margin-top:10px">Annuler</button>` : ""}
       </form>
-      ${first ? "" : `
+      ${simple ? "" : `
       <h2 style="margin-top:32px">Logo du club</h2>
       <div class="logo-row">${av(t, "lg")}<div class="logo-act">
         <label class="btn ghost" for="logo-in" style="margin:0">${LOGO_OK(t.logo_url) ? "Changer le logo" : "Ajouter un logo"}</label>
@@ -210,9 +223,14 @@
       <h2 style="margin-top:32px">Notifications sur ce téléphone</h2>
       ${pushBlock(push)}
       ${admin ? `<h2 style="margin-top:32px">Administration</h2><div class="act" style="margin-top:12px"><a class="btn" href="#admin">Tableau de bord FootMatch</a></div>` : ""}
+      ${mes.length > 1 ? `<div class="danger-zone">
+        <h3>Supprimer l'équipe ${esc(team.club)} · ${esc(cat(team.categorie))}</h3>
+        <p class="small" style="margin:6px 0 10px">Cette équipe, ses annonces et ses propositions seront effacées. Tes autres équipes et ton compte sont conservés.</p>
+        <button class="btn danger full" type="button" data-act="team-del">${ui.confirmTeamDel ? "Confirmer la suppression de cette équipe" : "Supprimer cette équipe"}</button>
+      </div>` : ""}
       <div class="danger-zone">
         <h3>Supprimer mon compte</h3>
-        <p class="small" style="margin:6px 0 10px">Ton compte, ton équipe, ton contact, ton logo, tes annonces et tes propositions seront définitivement effacés. Les clubs avec qui tu avais validé un match n'auront plus accès à tes coordonnées.</p>
+        <p class="small" style="margin:6px 0 10px">Ton compte, ${mes.length > 1 ? "toutes tes équipes" : "ton équipe"}, ton contact, ton logo, tes annonces et tes propositions seront définitivement effacés. Les clubs avec qui tu avais validé un match n'auront plus accès à tes coordonnées.</p>
         <form data-form="delete"><label for="delc">Pour confirmer, tape SUPPRIMER</label><input id="delc" name="confirm" autocomplete="off" required>
         <button class="btn danger full" type="submit">Supprimer définitivement mon compte</button></form>
       </div>`}
@@ -424,6 +442,14 @@
       }
       else if (act === "push-on") { busy(b, true); try { await pushOn(); toast("Notifications activées 🔔"); } catch (err) { toast(frErr(err)); } render(); }
       else if (act === "push-off") { busy(b, true); try { await pushOff(); toast("Notifications désactivées sur ce téléphone."); } catch (err) { toast(frErr(err)); } render(); }
+      else if (act === "team-switch") { await switchTeam(id); }
+      else if (act === "team-new") { ui.newTeam = true; ui.commune = null; render(); window.scrollTo(0, 0); }
+      else if (act === "team-new-cancel") { ui.newTeam = false; ui.commune = null; render(); }
+      else if (act === "team-del") {
+        if (!ui.confirmTeamDel) { ui.confirmTeamDel = true; render(); return; }
+        busy(b, true); const nom = team.club + " · " + cat(team.categorie);
+        team = await api.deleteTeam(); resetTeamUi(); toast(`Équipe ${nom} supprimée.`); go("equipe");
+      }
       else if (act === "edit-cancel") { ui.edit = null; go("annonces"); }
       else if (act === "del") {
         if (ui.confirmDel !== id) { ui.confirmDel = id; render(); return; }
@@ -450,8 +476,13 @@
   });
 
   $("#who").addEventListener("click", async e => {
-    if (e.target.closest("[data-act=logout]")) { await api.signOut(); user = null; team = null; render(); }
+    if (e.target.closest("[data-act=logout]")) { ui.teamMenu = false; await api.signOut(); user = null; team = null; resetTeamUi(); render(); return; }
+    if (e.target.closest("[data-act=team-menu]")) { e.stopPropagation(); ui.teamMenu = !ui.teamMenu; header(); return; }
+    const pick = e.target.closest("[data-act=team-pick]");
+    if (pick) { ui.teamMenu = false; header(); try { await switchTeam(pick.dataset.id); } catch (err) { toast(frErr(err)); } return; }
+    if (e.target.closest("[data-act=team-add]")) { ui.teamMenu = false; ui.newTeam = true; ui.commune = null; if (route() === "equipe") render(); else go("equipe"); window.scrollTo(0, 0); }
   });
+  document.addEventListener("click", e => { if (ui.teamMenu && !e.composedPath().some(n => n && n.id === "who")) { ui.teamMenu = false; header(); } });
 
   let deb;
   view.addEventListener("input", e => {
@@ -526,8 +557,13 @@
           else { $("#commune").focus(); throw new Error("Commune introuvable : tape les premières lettres et choisis-la dans la liste."); }
         }
         const first = !team;
-        team = await api.saveTeam({ club: d.club.trim(), categorie: d.categorie, format: d.format, niveau: Number(d.niveau), commune: ui.commune.nom, lat: ui.commune.lat, lng: ui.commune.lng, terrain: d.terrain.trim(), gymnase: (d.tgymnase || "").trim() || null, alertes: d.alertes === "on", alertes_rayon: Number(d.alertes_rayon) || 40 },
+        const isNew = f.dataset.new === "1";
+        team = await api[isNew ? "createTeam" : "saveTeam"]({ club: d.club.trim(), categorie: d.categorie, format: d.format, niveau: Number(d.niveau), commune: ui.commune.nom, lat: ui.commune.lat, lng: ui.commune.lng, terrain: d.terrain.trim(), gymnase: (d.tgymnase || "").trim() || null, alertes: d.alertes === "on", alertes_rayon: Number(d.alertes_rayon) || 40 },
           { nom: d.nom.trim(), tel: d.tel.trim(), email: d.email.trim() });
+        if (isNew) {
+          ui.newTeam = false; resetTeamUi(); pushResync();
+          toast(`Équipe ${team.club} · ${cat(team.categorie)} créée. Tu es maintenant sur cette équipe.`); go("trouver"); return;
+        }
         toast(first ? "Équipe créée. Voici les matchs dispo autour de toi." : "Équipe enregistrée.");
         go(first ? "trouver" : route());
       } else if (kind === "annonce") {
@@ -559,7 +595,7 @@
     }
   });
 
-  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; if (route() !== "publier") ui.edit = null; window.scrollTo(0, 0); render(); });
+  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; if (route() !== "publier") ui.edit = null; if (route() !== "equipe") ui.newTeam = false; ui.teamMenu = false; window.scrollTo(0, 0); render(); });
 
   // --- logo : recadrage carré 256 px
   function resizeLogo(file) {
@@ -576,6 +612,24 @@
       img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("Image illisible : essaie un autre fichier.")); };
       img.src = url;
     });
+  }
+
+  // --- plusieurs équipes par compte
+  function resetTeamUi() { ui.commune = null; ui.edit = null; ui.open = null; ui.confirmDel = null; ui.confirmTeamDel = false; ui.list = null; ui.mesAnnonces = null; }
+  async function switchTeam(id) {
+    if (team && team.id === id) return;
+    team = await api.setTeam(id); resetTeamUi(); ui.newTeam = false; ui.teamMenu = false;
+    toast(`Équipe : ${team.club} · ${cat(team.categorie)}`);
+    if (route() === "publier" || route() === "admin") go("trouver"); else render();
+  }
+  // Si les notifications sont actives sur ce téléphone, on les branche aussi sur la nouvelle équipe
+  async function pushResync() {
+    try {
+      if (api.mode !== "live" || !pushSupported() || Notification.permission !== "granted") return;
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) await api.savePush(sub.toJSON());
+    } catch (e) {}
   }
 
   // --- notifications push
