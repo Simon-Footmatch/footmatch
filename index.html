@@ -47,6 +47,22 @@
 
 <footer class="foot wrap"><a href="#mentions">Mentions légales</a> · <a href="#confidentialite">Confidentialité</a> · <a href="#cgu">CGU</a> · <span>contact@footmatch.fr</span></footer>
 
+<div class="modal" id="share" hidden role="dialog" aria-modal="true" aria-labelledby="share-t">
+  <div class="modal-box">
+    <button class="modal-x" type="button" data-share="close" aria-label="Fermer">×</button>
+    <div class="share-ball" aria-hidden="true">⚽</div>
+    <h2 id="share-t">Partage FootMatch autour de toi 😉</h2>
+    <p id="share-txt">Plus il y a de clubs inscrits, plus il y a de matchs pour tout le monde. Un message à ton club, au groupe WhatsApp de l'équipe ou aux coachs que tu connais, et c'est gagné !</p>
+    <div class="share-btns">
+      <button class="btn acc" type="button" data-share="native" id="share-native">Partager</button>
+      <a class="btn wa" data-share="wa" target="_blank" rel="noopener" id="share-wa">WhatsApp</a>
+      <a class="btn fb" data-share="fb" target="_blank" rel="noopener" id="share-fb">Facebook</a>
+      <button class="btn ghost" type="button" data-share="copy">Copier le lien</button>
+    </div>
+    <button class="share-later" type="button" data-share="later">Plus tard</button>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/config.js"></script>

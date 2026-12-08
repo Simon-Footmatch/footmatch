@@ -185,6 +185,9 @@
       <h2 style="margin-top:32px">Mes données</h2>
       <p class="muted small" style="margin-top:6px">Consulte notre <a href="#confidentialite">politique de confidentialité</a>, nos <a href="#cgu">conditions d'utilisation</a> et les <a href="#mentions">mentions légales</a>.</p>
       <div class="act" style="margin-top:12px"><button class="btn ghost" type="button" data-act="export">Télécharger mes données</button></div>
+      <h2 style="margin-top:32px">Faire connaître FootMatch</h2>
+      <p class="muted small" style="margin-top:6px">Plus il y a de clubs, plus il y a de matchs.</p>
+      <div class="act" style="margin-top:12px"><button class="btn acc" type="button" data-share="open">Partager FootMatch 😉</button></div>
       <div class="danger-zone">
         <h3>Supprimer mon compte</h3>
         <p class="small" style="margin:6px 0 10px">Ton compte, ton équipe, ton contact, ton logo, tes annonces et tes propositions seront définitivement effacés. Les clubs avec qui tu avais validé un match n'auront plus accès à tes coordonnées.</p>
@@ -464,6 +467,7 @@
         if (d.format === "Futsal" && lieu !== "ext" && !gy) { $("#gy").focus(); throw new Error("Indique le gymnase où tu reçois."); }
         await api.createAnnonce({ ...ouv, format: d.format, gymnase: gy || null, type: tn ? "tournoi" : "match", places: tn ? Math.min(32, Math.max(2, Number(d.places) || 4)) : 1, date: d.date, heure: d.heure, lieu, message: d.message.trim() });
         toast(api.mode === "demo" ? "Annonce publiée. Un club fictif va répondre dans quelques secondes." : "Annonce publiée.");
+        if (!shareState().done) setTimeout(() => openShare("Ton annonce est en ligne ! Pour recevoir un maximum de propositions, partage FootMatch aux clubs et coachs autour de toi 😉"), 1200);
         go("annonces");
       } else if (kind === "propose") {
         await api.propose(f.dataset.id, d.message.trim());
@@ -521,6 +525,52 @@
   $("#install-x").addEventListener("click", () => { try { localStorage.setItem("fm-install-x", "1"); } catch (e) {} updateInstall(); });
   if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js").catch(() => {}); } catch (e) {} }
 
+  // --- popup « Partage autour de toi »
+  const SHARE_URL = "https://footmatch.fr";
+  const SHARE_MSG = "⚽ Je t'invite sur FootMatch, l'appli gratuite pour trouver des matchs amicaux et des tournois près de chez toi. Inscris ton club en 2 minutes : " + SHARE_URL;
+  const shareState = () => { try { return JSON.parse(localStorage.getItem("fm-share") || "{}"); } catch (e) { return {}; } };
+  const shareSave = st => { try { localStorage.setItem("fm-share", JSON.stringify(st)); } catch (e) {} };
+  function openShare(texte) {
+    const m = $("#share"); if (!m) return;
+    if (texte) $("#share-txt").textContent = texte;
+    $("#share-native").hidden = !navigator.share;
+    $("#share-wa").href = "https://wa.me/?text=" + encodeURIComponent(SHARE_MSG);
+    $("#share-fb").href = "https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(SHARE_URL);
+    m.hidden = false;
+    const st = shareState(); st.n = (st.n || 0) + 1; st.last = Date.now(); shareSave(st);
+  }
+  function closeShare(done) {
+    $("#share").hidden = true;
+    if (done) { const st = shareState(); st.done = true; shareSave(st); }
+  }
+  // Affichage automatique : une fois connecté avec une équipe, au plus 3 fois, espacées d'au moins 4 jours, jamais après un partage
+  function maybeShare() {
+    if (!team || isStandaloneShareBlocked()) return;
+    const st = shareState();
+    if (st.done || (st.n || 0) >= 3 || (st.last && Date.now() - st.last < 4 * 864e5)) return;
+    setTimeout(() => { if (team && $("#share").hidden && !document.querySelector("form input:focus, form textarea:focus")) openShare(); }, 12000);
+  }
+  const isStandaloneShareBlocked = () => LEGAL.includes(route());
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-share]"); if (!b) return;
+    const k = b.dataset.share;
+    if (k === "open") openShare();
+    else if (k === "close" || k === "later") closeShare(false);
+    else if (k === "wa" || k === "fb") setTimeout(() => closeShare(true), 300);
+    else if (k === "native") {
+      try { await navigator.share({ title: "FootMatch", text: SHARE_MSG, url: SHARE_URL }); closeShare(true); toast("Merci pour le partage ! 🙌"); } catch (err) {}
+    } else if (k === "copy") {
+      try { await navigator.clipboard.writeText(SHARE_MSG); toast("Message copié : colle-le où tu veux 😉"); closeShare(true); }
+      catch (err) {
+        const ta = document.createElement("textarea"); ta.value = SHARE_MSG; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e2) {} ta.remove();
+        if (ok) { toast("Message copié : colle-le où tu veux 😉"); closeShare(true); } else toast("Copie impossible : partage le lien footmatch.fr");
+      }
+    }
+  });
+  $("#share").addEventListener("click", e => { if (e.target.id === "share") closeShare(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#share").hidden) closeShare(false); });
+
   // --- démarrage
   (async () => {
     const cfg = window.FM_CONFIG || {};
@@ -534,5 +584,6 @@
       return;
     }
     render();
+    maybeShare();
   })();
 }
