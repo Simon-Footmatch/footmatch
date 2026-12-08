@@ -68,6 +68,7 @@ FM.createSupabaseApi = async function (url, key) {
     },
     async init() { const { data } = await sb.auth.getUser(); user = data.user || null; await Promise.all([loadTeam(), user ? probeDefis() : null]); return user; },
     get defis() { return defis; },
+    async recheckDefis() { if (!defis && user) await probeDefis(); return defis; },
     async signIn(email, password) { const d = chk(await sb.auth.signInWithPassword({ email, password })); user = d.user; await Promise.all([loadTeam(), probeDefis()]); return user; },
     async signUp(email, password, meta) {
       const d = chk(await sb.auth.signUp({ email, password, options: { data: meta || {}, emailRedirectTo: location.origin + "/" } }));

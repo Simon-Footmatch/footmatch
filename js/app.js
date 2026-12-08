@@ -266,6 +266,7 @@
   };
 
   V.trouver = async () => {
+    if (!api.defis && api.recheckDefis) await api.recheckDefis().catch(() => {});
     if (ui.trouverMode === "equipes" && api.defis) return V.equipesProches();
     const [all, mine] = await Promise.all([api.listOpenAnnonces(), api.myPropositions()]);
     const sent = {}; mine.forEach(p => { sent[p.annonce_id] = p; });
