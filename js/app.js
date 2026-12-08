@@ -4,11 +4,11 @@
   const view = $("#view");
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const CATS = ["Seniors", "Vétérans", "Féminines", "U19", "U17", "U15", "U13", "U9"];
+  const CATS = ["Seniors", "Vétérans", "Féminines", "U19", "U17", "U15", "U13", "U11", "U9"];
   const cat = c => String(c || "").startsWith("Vétérans") ? "Vétérans" : (c || "");
   const FORMATS = ["Foot à 11", "Foot à 8", "Foot à 5", "Futsal"];
-  // U9 : foot à 5 ou à 8 uniquement
-  const fmtsFor = c => c === "U9" ? ["Foot à 5", "Foot à 8"] : FORMATS;
+  // U9 et U11 : foot à 5 ou à 8 uniquement (foot à 8 par défaut en U11)
+  const fmtsFor = c => c === "U9" ? ["Foot à 5", "Foot à 8"] : c === "U11" ? ["Foot à 8", "Foot à 5"] : FORMATS;
   const NIVEAUX = ["Loisir", "D5", "D4", "D3", "D2", "D1", "R3", "R2", "R1"];
   const LIEUX = { dom: "Chez eux", ext: "Chez toi", ind: "Domicile ou extérieur" };
   const LIEUX_MOI = { dom: "À domicile", ext: "À l'extérieur", ind: "Les deux" };
