@@ -21,7 +21,7 @@
   let api = null, user = null, team = null, unsub = null;
   const ui = { rayon: 40, memeCat: true, memeFormat: true, open: null, communes: [], commune: null, authMode: "login" };
   try { Object.assign(ui, JSON.parse(localStorage.getItem("fm-filtres") || "{}"), { open: null }); } catch (e) {}
-  const saveFiltres = () => { try { localStorage.setItem("fm-filtres", JSON.stringify({ rayon: ui.rayon, memeCat: ui.memeCat, memeFormat: ui.memeFormat })); } catch (e) {} };
+  const saveFiltres = () => { try { localStorage.setItem("fm-filtres", JSON.stringify({ rayon: ui.rayon, memeCat: ui.memeCat, memeFormat: ui.memeFormat, periode: ui.periode })); } catch (e) {} };
 
   // --- utilitaires
   function km(a, b) {
@@ -113,7 +113,8 @@
     if (le) ui.authMode = "forgot";
     const note = ui.authNote ? `<p class="ferr" role="alert" style="margin-top:16px">${esc(ui.authNote)}</p>` : "";
     ui.authNote = null;
-    const hero = `<div class="hero"><h1>Trouve ton prochain match amical</h1><p>Les clubs amateurs publient leurs dates libres. FootMatch te montre ceux qui sont proches de chez toi et de ton niveau.</p></div>`;
+    const hero = `<div class="hero"><h1>Trouve ton prochain match amical</h1><p>Les clubs amateurs publient leurs dates libres. FootMatch te montre ceux qui sont proches de chez toi et de ton niveau.</p></div>`
+      + (ui.focusAnnonce ? `<p class="focus-lbl" style="margin-top:16px">📩 Un club t'a partagé une date libre. Connecte-toi, ou inscris ton club en 2 minutes, pour la voir et répondre.</p>` : "");
     if (ui.authMode === "forgot") return `<div class="auth">${hero}${note}
     <form data-form="forgot" class="section">
       <h2>Mot de passe oublié</h2>
@@ -240,6 +241,31 @@
     </div>`;
   };
 
+  const plusJours = (iso, n) => { const x = parseD(iso); x.setDate(x.getDate() + n); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+  function periodeBornes(p) {
+    const t = todayISO(), w = parseD(t).getDay();
+    if (p === "we") { const sam = w === 0 ? plusJours(t, -1) : plusJours(t, 6 - w); return [t, plusJours(sam, 1)]; }
+    if (p === "7") return [t, plusJours(t, 7)];
+    if (p === "30") return [t, plusJours(t, 30)];
+    return ["0000-00-00", "9999-12-31"];
+  }
+  // Partager une annonce : lien direct footmatch.fr/?a=… (ouvre l'annonce en tête de la recherche)
+  async function shareAnnonce(a, mienne) {
+    const org = mienne ? team : a.team || {}, url = "https://footmatch.fr/?a=" + a.id;
+    const quand = longDate(a.date) + (a.heure ? " à " + a.heure : "");
+    const lieu = { dom: mienne ? "à domicile" : "chez eux", ext: "à l'extérieur", ind: "lieu à définir" }[a.lieu] || "";
+    const txt = a.type === "tournoi"
+      ? `🏆 ${org.club} (${cat(org.categorie)}) organise un tournoi le ${quand} et cherche ${a.places} équipes (${fmtOf(Object.assign({ team: org }, a))}). Inscris ton équipe sur FootMatch 👉 ${url}`
+      : `⚽ ${org.club} (${cat(org.categorie)}) cherche un adversaire le ${quand}, ${fmtOf(Object.assign({ team: org }, a))}, ${lieu}. Dispo ? Réponds sur FootMatch 👉 ${url}`;
+    if (navigator.share) { try { await navigator.share({ title: "FootMatch", text: txt }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    try { await navigator.clipboard.writeText(txt); toast("Message copié : colle-le dans ton groupe WhatsApp 😉"); }
+    catch (e) {
+      const ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand("copy"); } catch (e2) {} ta.remove();
+      toast(ok ? "Message copié : colle-le dans ton groupe WhatsApp 😉" : "Copie impossible. Lien : " + url);
+    }
+  }
+
   const modes = () => api.defis ? `<div class="modes" role="tablist"><button type="button" role="tab" data-act="mode-annonces" class="${ui.trouverMode !== "equipes" ? "on" : ""}">📅 Dates libres</button><button type="button" role="tab" data-act="mode-equipes" class="${ui.trouverMode === "equipes" ? "on" : ""}">👥 Équipes</button></div>` : "";
 
   // Équipes autour de moi : on peut leur proposer un match directement, même sans annonce de leur part
@@ -270,11 +296,20 @@
     if (ui.trouverMode === "equipes" && api.defis) return V.equipesProches();
     const [all, mine] = await Promise.all([api.listOpenAnnonces(), api.myPropositions()]);
     const sent = {}; mine.forEach(p => { sent[p.annonce_id] = p; });
-    const list = all.map(a => Object.assign(a, { km: km(team, a.team) }))
-      .filter(a => a.team && a.km != null && a.km <= ui.rayon && (!ui.memeCat || compatible(a)) && (!ui.memeFormat || fmtOf(a) === team.format))
+    const [d0, d1] = periodeBornes(ui.periode);
+    all.forEach(a => { a.km = km(team, a.team); });
+    // Annonce reçue par un lien partagé : affichée en tête, quels que soient les filtres
+    let focus = null;
+    if (ui.focusAnnonce) {
+      focus = all.find(a => a.id === ui.focusAnnonce && a.team) || null;
+      if (!focus) setTimeout(() => toast("L'annonce partagée n'est plus disponible (déjà pourvue ou passée)."), 300);
+      ui.focusAnnonce = null; try { localStorage.removeItem("fm-annonce"); } catch (e) {}
+    }
+    const list = all
+      .filter(a => a !== focus && a.team && a.km != null && a.km <= ui.rayon && (!ui.memeCat || compatible(a)) && (!ui.memeFormat || fmtOf(a) === team.format) && a.date >= d0 && a.date <= d1)
       .sort((x, y) => x.date.localeCompare(y.date) || x.km - y.km);
-    ui.list = list;
-    const cards = list.map(a => {
+    ui.list = focus ? [focus].concat(list) : list;
+    const carte = a => {
       const p = sent[a.id], close = Math.abs((a.team.niveau ?? 0) - (team.niveau ?? 0)) <= 1;
       let act;
       if (p) act = `<span class="status ${p.statut === "acceptee" ? "ok" : p.statut === "refusee" || p.statut === "annulee" ? "no" : "wait"}">${p.statut === "acceptee" ? "✓ Match validé" : p.statut === "refusee" ? "Déclinée" : p.statut === "annulee" ? "Match annulé" : "Proposition envoyée, en attente"}</span>`;
@@ -284,16 +319,21 @@
         <h3><span class="who-c">${av(a.team)}${esc(a.team.club)}</span><span class="km">${Math.round(a.km)} km</span></h3>
         <div class="chips">${a.type === "tournoi" ? `<span class="chip y">Tournoi · ${esc(a.places)} équipes</span>` : ""}<span class="chip">${esc(cat(a.team.categorie))}</span>${surclasse(a) ? `<span class="chip y">Surclassement</span>` : ""}${ouvert(a)}<span class="chip">${esc(fmtOf(a))}</span><span class="chip${close ? " y" : ""}">${esc(niv(a.team.niveau))}${close ? " · niveau proche" : ""}</span><span class="chip">${esc(LIEUX[a.lieu] || "")} · ${esc(a.team.commune)}</span>${gym(withStade(a, a.team))}</div>
         <p class="msg">${esc(a.message)}</p>
-        <div class="act">${act}</div></article>`;
-    }).join("");
+        <div class="act">${act}<button class="btn ghost icon" type="button" data-act="share-annonce" data-id="${esc(a.id)}" aria-label="Partager cette annonce" title="Partager">🔗</button></div></article>`;
+    };
+    const cards = list.map(carte).join("");
+    const focusCard = focus ? `<p class="focus-lbl">📩 Annonce partagée avec toi</p><div class="list focus">${carte(focus)}</div>` : "";
+    const per = [["tout", "Toutes"], ["we", "Ce week-end"], ["7", "7 jours"], ["30", "30 jours"]];
     return `<div class="section">
       <h1>Matchs dispo autour de toi</h1>
       ${modes()}
+      ${focusCard}
       <div class="radar">
         <div class="fig"><svg id="radar" role="img" aria-label="Carte des adversaires autour de ton terrain"></svg></div>
-        <div><div class="big">${list.length}</div><p>${list.length > 1 ? "dates libres" : "date libre"} à moins de ${ui.rayon} km de ${esc(team.commune)}</p>
+        <div><div class="big">${list.length}</div><p>${list.length > 1 ? "dates libres" : "date libre"} à moins de ${ui.rayon} km de ${esc(team.commune)}${{ we: " ce week-end", "7": " dans les 7 jours", "30": " dans les 30 jours" }[ui.periode] || ""}</p>
           <label for="rayon">Rayon : <span id="rv">${ui.rayon}</span> km</label><input id="rayon" type="range" min="10" max="150" step="5" value="${ui.rayon}"></div>
       </div>
+      <div class="periodes" role="group" aria-label="Période">${per.map(([k, l]) => `<button type="button" data-act="periode" data-id="${k}" class="${(ui.periode || "tout") === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <div class="filters">
         <label class="chk"><input type="checkbox" id="fcat"${ui.memeCat ? " checked" : ""}> Ouvertes à ma catégorie et mon niveau</label>
         <label class="chk"><input type="checkbox" id="ffmt"${ui.memeFormat ? " checked" : ""}> Mon format uniquement (${esc(team.format)})</label>
@@ -328,6 +368,7 @@
         <div><label for="d">Date</label><input id="d" name="date" type="date" min="${todayISO()}" value="${esc(e ? e.date : "")}" required></div>
         <div><label for="h">Heure</label><input id="h" name="heure" type="time" value="${esc(e ? (e.heure || "") : (team.format === "Foot à 8" || team.categorie.startsWith("Vét") ? "20:30" : "15:00"))}" required></div>
       </div>
+      ${!e && !defi ? `<div id="extra-dates"></div><button type="button" class="btn-link" data-act="add-date" style="padding-top:8px">+ Ajouter une autre date (même heure, mêmes réglages)</button>` : ""}
       <div id="b-places"${tn ? "" : " hidden"}><label for="pl">Nombre d'équipes recherchées</label><input id="pl" name="places" type="number" min="2" max="32" value="${esc(e && tn ? e.places : 4)}"><p class="muted small" style="margin-top:6px">Le tournoi se joue chez toi. Tu valides les équipes une par une ; l'annonce se ferme quand c'est complet.</p></div>
       <div id="b-lieu"${tn ? " hidden" : ""}><label>Où jouer ?</label>
       <div class="seg">${Object.entries(LIEUX_MOI).map(([k, v]) => `<input type="radio" name="lieu" id="l-${k}" value="${k}"${k === lieu0 ? " checked" : ""}><label for="l-${k}">${v}</label>`).join("")}</div></div>
@@ -382,7 +423,7 @@
       return `<article class="card">${dateBox(a.date, a.heure)}
         <h3><span>${cib ? "Défi → " + esc(cib.club) : tn ? "Tournoi à domicile" : esc(LIEUX_MOI[a.lieu] || "")}</span></h3><div>${st}</div><div class="chips"><span class="chip">${esc(fmtOf(Object.assign({ team }, a)))}</span>${ouvert(Object.assign({ team }, a))}${gym(withStade(Object.assign({ team }, a), team))}</div><p class="msg">${esc(a.message)}</p>
         ${props ? `<div class="props">${props}</div>` : ""}
-        ${a.statut === "ouverte" && a.date >= todayISO() ? `<div class="act">${decline ? `<button class="btn acc" data-act="open-all" data-id="${esc(a.id)}">Ouvrir à tous les clubs</button>` : ""}<button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifier</button>${!nAcc ? `<button class="btn danger" data-act="del" data-id="${esc(a.id)}">${ui.confirmDel === a.id ? "Confirmer la suppression" : "Supprimer"}</button>` : ""}</div>` : ""}</article>`;
+        ${a.statut === "ouverte" && a.date >= todayISO() ? `<div class="act">${decline ? `<button class="btn acc" data-act="open-all" data-id="${esc(a.id)}">Ouvrir à tous les clubs</button>` : ""}${cib ? "" : `<button class="btn ghost" data-act="share-mine" data-id="${esc(a.id)}">🔗 Partager</button>`}<button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifier</button>${!nAcc ? `<button class="btn danger" data-act="del" data-id="${esc(a.id)}">${ui.confirmDel === a.id ? "Confirmer la suppression" : "Supprimer"}</button>` : ""}</div>` : ""}</article>`;
     }).join("");
     return `<div class="section"><div class="head"><h1>Mes annonces</h1><a class="btn acc" href="#publier">+ Date</a></div>
       <div class="list">${cards || emptyBox("Aucune annonce", "Publie une date libre : les clubs du coin pourront se proposer.", `<a class="btn" href="#publier" style="margin-top:14px">Publier une date</a>`)}</div></div>`;
@@ -534,6 +575,18 @@
         busy(b, true); const nom = team.club + " · " + cat(team.categorie);
         team = await api.deleteTeam(); resetTeamUi(); toast(`Équipe ${nom} supprimée.`); go("equipe");
       }
+      else if (act === "periode") { ui.periode = id; saveFiltres(); render(); }
+      else if (act === "share-annonce") { const a = (ui.list || []).find(x => x.id === id); if (a) await shareAnnonce(a, false); }
+      else if (act === "share-mine") { const a = (ui.mesAnnonces || []).find(x => x.id === id); if (a) await shareAnnonce(a, true); }
+      else if (act === "add-date") {
+        const box = $("#extra-dates"); if (!box) return;
+        if (box.children.length >= 7) { toast("8 dates maximum par publication."); return; }
+        const row = document.createElement("div"); row.className = "extra-date";
+        const last = [...document.querySelectorAll('#d, #extra-dates input')].map(i => i.value).filter(Boolean).sort().pop();
+        row.innerHTML = `<input type="date" name="dates_extra" min="${todayISO()}" value="${last ? plusJours(last, 7) : ""}" aria-label="Autre date"><button type="button" class="btn ghost" data-act="del-date" aria-label="Retirer cette date">✕</button>`;
+        box.appendChild(row);
+      }
+      else if (act === "del-date") { const r = b.closest(".extra-date"); if (r) r.remove(); }
       else if (act === "mode-annonces" || act === "mode-equipes") { ui.trouverMode = act === "mode-equipes" ? "equipes" : "annonces"; render(); }
       else if (act === "defier") { const t = (ui.teamsList || []).find(x => x.id === id); if (t) { ui.defi = t; ui.edit = null; go("publier"); } }
       else if (act === "defi-cancel") { ui.defi = null; go("trouver"); }
@@ -678,12 +731,16 @@
           if (tn) { const nAcc = ((ui.edit && ui.edit.propositions) || []).filter(p => p.statut === "acceptee").length; if (row.places < nAcc) throw new Error(`Tu as déjà validé ${nAcc} équipes : il faut au moins ${nAcc} places.`); }
           await api.updateAnnonce(f.dataset.id, row); ui.edit = null; toast("Annonce modifiée."); go("annonces"); return;
         }
+        const extras = [...new Set(fd.getAll("dates_extra").filter(x => x && x !== d.date))];
+        if (extras.some(x => x < todayISO())) throw new Error("Une des dates ajoutées est déjà passée.");
         if (defiId && ui.defi) {
           const nom = ui.defi.club;
           await api.createAnnonce(Object.assign(row, { cible_team: defiId }));
           ui.defi = null; toast(`Proposition envoyée à ${nom}. Tu seras prévenu de sa réponse.`); go("annonces"); return;
         }
         await api.createAnnonce(row);
+        for (const x of extras) await api.createAnnonce(Object.assign({}, row, { date: x }));
+        if (extras.length) { toast(`${extras.length + 1} dates publiées.`); go("annonces"); return; }
         toast(api.mode === "demo" ? "Annonce publiée. Un club fictif va répondre dans quelques secondes." : "Annonce publiée.");
         if (!shareState().done) setTimeout(() => openShare("Ton annonce est en ligne ! Pour recevoir un maximum de propositions, partage FootMatch aux clubs et coachs autour de toi 😉"), 1200);
         go("annonces");
@@ -850,6 +907,17 @@
   // --- démarrage
   (async () => {
     const cfg = window.FM_CONFIG || {};
+    // Lien d'annonce partagée : footmatch.fr/?a=<annonce> (gardé jusqu'à la connexion si besoin)
+    try {
+      const qa = new URLSearchParams(location.search).get("a");
+      if (qa && /^[0-9a-z-]{1,40}$/i.test(qa)) {
+        localStorage.setItem("fm-annonce", qa);
+        const q = new URLSearchParams(location.search); q.delete("a");
+        history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + "#trouver");
+      }
+      ui.focusAnnonce = localStorage.getItem("fm-annonce");
+      if (ui.focusAnnonce) ui.trouverMode = "annonces";
+    } catch (e) {}
     try {
       api = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY ? await FM.createSupabaseApi(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : FM.createLocalApi();
       user = await api.init();

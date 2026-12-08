@@ -198,3 +198,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .defi-head{display:flex;align-items:center;gap:12px;margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 .defi-head b{display:block}.defi-head small{color:var(--mute)}
 .card.defi{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+/* période, annonce partagée, dates multiples */
+.periodes{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.periodes button{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:8px 14px;min-height:40px;font:inherit;font-weight:500;cursor:pointer}
+.periodes button.on{background:var(--pitch,#0f6b34);border-color:var(--pitch,#0f6b34);color:#fff}
+.focus-lbl{font-weight:600;margin:16px 0 8px;background:light-dark(#fbffe0,#2a2f10);border:1px solid var(--acc);border-radius:12px;padding:10px 12px}
+.list.focus .card{box-shadow:0 0 0 2px var(--acc) inset;border-color:var(--acc)}
+.btn.icon{padding-left:12px;padding-right:12px;min-width:44px}
+.extra-date{display:flex;gap:8px;margin-top:8px}.extra-date input{flex:1}
