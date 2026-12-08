@@ -40,7 +40,7 @@ window.FM = window.FM || {};
 <li>Faire fonctionner le service : créer ton compte, afficher ton équipe et tes annonces, calculer les distances, mettre les clubs en relation.</li>
 <li>T'envoyer les e-mails liés au service : confirmation d'inscription, mot de passe oublié, nouvelle proposition, match validé, modification d'une annonce sur laquelle tu t'es proposé.</li>
 <li>T'envoyer, si tu ne les désactives pas, un e-mail récapitulatif (1 par jour maximum) des nouvelles dates publiées près de chez toi. Tu peux le couper à tout moment dans l'onglet Équipe.</li>
-<li>T'envoyer des notifications sur ton téléphone, uniquement si tu les actives. Tu peux les désactiver dans l'onglet Équipe ou dans les réglages de ton appareil.</li>
+<li>T'envoyer des notifications sur ton téléphone (nouvelle date près de chez toi, proposition, match validé, annonce modifiée), uniquement si tu les actives. Tu peux les désactiver dans l'onglet Équipe ou dans les réglages de ton appareil.</li>
 <li>Suivre l'utilisation du service (nombre d'inscrits, d'annonces, de matchs) pour l'améliorer.</li>
 <li>Assurer la sécurité du service et répondre à tes demandes.</li>
 </ul>

@@ -194,8 +194,8 @@
         <div class="picked" id="picked">${ui.commune ? "✓ " + esc(ui.commune.nom) : ""}</div>
         <label for="terrain">Terrain (adresse ou nom du stade)</label><input id="terrain" name="terrain" maxlength="120" value="${esc(t.terrain)}" placeholder="ex. Stade municipal, rue du Stade, Sains-en-Amiénois">
         <label for="tgym">Gymnase pour le futsal (facultatif)</label><input id="tgym" name="tgymnase" maxlength="150" value="${esc(t.gymnase)}" placeholder="ex. Gymnase Vallerey, Amiens">
-        <h2 style="margin-top:26px">Alertes e-mail</h2>
-        <label class="chk" style="margin-top:10px"><input type="checkbox" name="alertes"${t.alertes === false ? "" : " checked"}> Recevoir un e-mail (1 par jour maximum) quand un club publie une date près de chez moi</label>
+        <h2 style="margin-top:26px">Alertes nouvelles dates</h2>
+        <label class="chk" style="margin-top:10px"><input type="checkbox" name="alertes"${t.alertes === false ? "" : " checked"}> Être prévenu quand un club publie une date près de chez moi : notification immédiate (si activée sur ton téléphone) et e-mail récapitulatif, 1 par jour maximum</label>
         <label for="arayon">Dans un rayon de</label><select id="arayon" name="alertes_rayon">${[10, 20, 30, 40, 50, 75, 100, 150].map(v => `<option value="${v}"${v === (t.alertes_rayon || 40) ? " selected" : ""}>${v} km</option>`).join("")}</select>
         <h2 style="margin-top:26px">Contact du responsable</h2>
         <label for="cn">Nom</label><input id="cn" name="nom" required maxlength="60" value="${esc(c.nom)}" autocomplete="name">
@@ -646,8 +646,8 @@
   }
   function pushBlock(st) {
     const p = t => `<p class="muted small" style="margin-top:6px">${t}</p>`;
-    if (st === "on") return p("✅ Activées : tu es prévenu dès qu'un club se propose, qu'un match est validé ou qu'une annonce change.") + `<div class="act" style="margin-top:12px"><button class="btn ghost" type="button" data-act="push-off">Désactiver sur ce téléphone</button></div>`;
-    if (st === "off") return p("Sois prévenu tout de suite quand un club se propose, qu'un match est validé ou qu'une annonce change. Les e-mails continuent en parallèle.") + `<div class="act" style="margin-top:12px"><button class="btn acc" type="button" data-act="push-on">🔔 Activer les notifications</button></div>`;
+    if (st === "on") return p("✅ Activées : tu es prévenu dès qu'un club publie une date près de chez toi, se propose, valide un match ou modifie une annonce.") + `<div class="act" style="margin-top:12px"><button class="btn ghost" type="button" data-act="push-off">Désactiver sur ce téléphone</button></div>`;
+    if (st === "off") return p("Sois prévenu tout de suite quand un club publie une date près de chez toi, se propose, valide un match ou modifie une annonce. Les e-mails continuent en parallèle.") + `<div class="act" style="margin-top:12px"><button class="btn acc" type="button" data-act="push-on">🔔 Activer les notifications</button></div>`;
     if (st === "ios-install") return p("Sur iPhone, les notifications ne marchent que si FootMatch est installé : touche le bouton Partager (carré avec une flèche), puis « Sur l'écran d'accueil ». Ouvre ensuite FootMatch depuis l'icône et reviens ici.");
     if (st === "denied") return p("Les notifications sont bloquées pour footmatch.fr. Autorise-les dans les réglages de ton navigateur (icône à gauche de l'adresse, ou Réglages du téléphone), puis recharge la page.");
     if (st === "demo") return p("Disponible sur footmatch.fr, avec ton compte.");
