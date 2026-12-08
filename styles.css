@@ -181,3 +181,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 @media(max-width:480px){.who .team-btn span{max-width:28vw}}
 .team-menu .av,.team-menu .plus{flex:none}
 .who .team-menu span:not(.av):not(.plus){max-width:none;white-space:normal;overflow:visible}
+/* matchs : actions rapides, annulation */
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.quick .btn{flex:1 1 auto;min-width:0;text-align:center;text-decoration:none;justify-content:center;padding-left:12px;padding-right:12px}
+.btn-link{background:none;border:0;padding:10px 0 0;font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+.danger-link{color:#b3261e}
+.cancel-box{margin-top:12px;padding:12px;border:1px solid #f1c4c0;border-radius:12px;background:#fff7f6}
+.card.annule{opacity:.75}
+.card>.quick,.card>.cancel-box,.card>.btn-link{grid-column:1/-1}
+.card>.btn-link{justify-self:start}

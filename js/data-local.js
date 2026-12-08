@@ -92,6 +92,12 @@ FM.createLocalApi = function () {
     },
     async removeLogo() { const me = myTeam(); me.logo_url = null; save(); return clone(me); },
     async isAdmin() { return false; },
+    async cancelMatch(id, motif) {
+      const p = mem.propositions.find(x => x.id === id && x.statut === "acceptee"); if (!p) throw new Error("Match introuvable ou déjà annulé");
+      const me = myTeam(); p.statut = "annulee"; p.annulee_par = me ? me.id : null; p.motif_annulation = motif || null;
+      const a = mem.annonces.find(x => x.id === p.annonce_id); if (a && a.statut === "pourvue" && a.date >= today()) a.statut = "ouverte";
+      save();
+    },
     async savePush() {}, async deletePush() {},
     async adminStats() { throw new Error("Indisponible en démo."); },
     async exportData() { const me = myTeam(); return { mode: "démo", equipe: me, contact: me ? mem.contacts[me.id] : null, annonces: await this.myAnnonces(), propositions_envoyees: await this.myPropositions() }; },

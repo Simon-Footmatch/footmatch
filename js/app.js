@@ -248,7 +248,7 @@
     const cards = list.map(a => {
       const p = sent[a.id], close = Math.abs((a.team.niveau ?? 0) - (team.niveau ?? 0)) <= 1;
       let act;
-      if (p) act = `<span class="status ${p.statut === "acceptee" ? "ok" : p.statut === "refusee" ? "no" : "wait"}">${p.statut === "acceptee" ? "✓ Match validé" : p.statut === "refusee" ? "Déclinée" : "Proposition envoyée, en attente"}</span>`;
+      if (p) act = `<span class="status ${p.statut === "acceptee" ? "ok" : p.statut === "refusee" || p.statut === "annulee" ? "no" : "wait"}">${p.statut === "acceptee" ? "✓ Match validé" : p.statut === "refusee" ? "Déclinée" : p.statut === "annulee" ? "Match annulé" : "Proposition envoyée, en attente"}</span>`;
       else if (ui.open === a.id) act = `<form data-form="propose" data-id="${esc(a.id)}"><label for="pm-${esc(a.id)}">Un mot pour le club (facultatif)</label><textarea id="pm-${esc(a.id)}" name="message" maxlength="300" placeholder="ex. Partants, on peut recevoir sur synthétique."></textarea><div class="act"><button class="btn acc" type="submit">Envoyer ma proposition</button><button class="btn ghost" type="button" data-act="close">Annuler</button></div></form>`;
       else act = `<button class="btn acc" data-act="open" data-id="${esc(a.id)}">${a.type === "tournoi" ? "Inscrire mon équipe" : "Je suis partant"}</button>`;
       return `<article class="card" id="c-${esc(a.id)}">${dateBox(a.date, a.heure)}
@@ -342,7 +342,7 @@
         const d = km(team, p.team);
         const btns = p.statut === "en_attente" && a.statut === "ouverte"
           ? `<div class="act"><button class="btn" data-act="accept" data-id="${esc(p.id)}">${tn ? "Valider cette équipe" : "Valider ce match"}</button><button class="btn ghost" data-act="refuse" data-id="${esc(p.id)}">Décliner</button></div>`
-          : `<span class="status ${p.statut === "acceptee" ? "ok" : "no"}">${p.statut === "acceptee" ? "✓ Validé — contact dans Matchs" : "Déclinée"}</span>`;
+          : `<span class="status ${p.statut === "acceptee" ? "ok" : "no"}">${p.statut === "acceptee" ? "✓ Validé — contact dans Matchs" : p.statut === "annulee" ? "Match annulé" : "Déclinée"}</span>`;
         return `<div class="prop"><b class="who-c">${av(p.team)}${esc(p.team ? p.team.club : "Club")}</b><div class="chips">${p.team ? `<span class="chip">${esc(cat(p.team.categorie))}</span><span class="chip">${esc(niv(p.team.niveau))}</span><span class="chip">${esc(p.team.commune)}${d != null ? " · " + Math.round(d) + " km" : ""}</span>` : ""}</div>${p.message ? `<p class="msg">« ${esc(p.message)} »</p>` : ""}${btns}</div>`;
       }).join("");
       return `<article class="card">${dateBox(a.date, a.heure)}
@@ -356,22 +356,66 @@
 
   V.matchs = async () => {
     const [mine, sent] = await Promise.all([api.myAnnonces(), api.myPropositions()]);
-    const ms = [];
-    mine.forEach(a => (a.propositions || []).filter(p => p.statut === "acceptee").forEach(p => ms.push({ gymnase: a.gymnase, stade: fmtOf(Object.assign({ team }, a)) === "Futsal" ? "" : (a.lieu === "ext" ? (p.team && p.team.terrain) : team.terrain) || "", titre: a.type === "tournoi" ? "Tournoi · " + (p.team ? p.team.club : "") + " inscrit" : "vs " + (p.team ? p.team.club : "?"), date: a.date, heure: a.heure, adv: p.team, lieu: LIEUX_MOI[a.lieu], chez: a.lieu === "ext" ? (p.team && p.team.commune) : team.commune })));
-    sent.filter(p => p.statut === "acceptee" && p.annonce).forEach(p => ms.push({ gymnase: p.annonce.gymnase, stade: fmtOf(p.annonce) === "Futsal" ? "" : (p.annonce.lieu === "ext" ? team.terrain : p.annonce.team && p.annonce.team.terrain) || "", titre: (p.annonce.type === "tournoi" ? "Tournoi chez " : "vs ") + (p.annonce.team ? p.annonce.team.club : "?"), date: p.annonce.date, heure: p.annonce.heure, adv: p.annonce.team, lieu: { dom: "À l'extérieur", ext: "À domicile", ind: "Lieu à définir" }[p.annonce.lieu], chez: p.annonce.lieu === "dom" ? p.annonce.team.commune : p.annonce.lieu === "ext" ? team.commune : "" }));
-    ms.sort((x, y) => x.date.localeCompare(y.date));
-    const contacts = await Promise.all(ms.map(m => m.adv ? api.contactOf(m.adv.id).catch(() => null) : null));
+    const ms = [], today = todayISO();
+    const garde = p => p.statut === "acceptee" || (p.statut === "annulee");
+    mine.forEach(a => (a.propositions || []).filter(garde).forEach(p => ms.push({ id: p.id, statut: p.statut, annulePar: p.annulee_par, motif: p.motif_annulation, tn: a.type === "tournoi", fmt: fmtOf(Object.assign({ team }, a)), gymnase: a.gymnase, stade: fmtOf(Object.assign({ team }, a)) === "Futsal" ? "" : (a.lieu === "ext" ? (p.team && p.team.terrain) : team.terrain) || "", titre: a.type === "tournoi" ? "Tournoi · " + (p.team ? p.team.club : "") + " inscrit" : "vs " + (p.team ? p.team.club : "?"), date: a.date, heure: a.heure, adv: p.team, lieu: LIEUX_MOI[a.lieu], chez: a.lieu === "ext" ? (p.team && p.team.commune) : team.commune })));
+    sent.filter(p => garde(p) && p.annonce).forEach(p => ms.push({ id: p.id, statut: p.statut, annulePar: p.annulee_par, motif: p.motif_annulation, tn: p.annonce.type === "tournoi", fmt: fmtOf(p.annonce), gymnase: p.annonce.gymnase, stade: fmtOf(p.annonce) === "Futsal" ? "" : (p.annonce.lieu === "ext" ? team.terrain : p.annonce.team && p.annonce.team.terrain) || "", titre: (p.annonce.type === "tournoi" ? "Tournoi chez " : "vs ") + (p.annonce.team ? p.annonce.team.club : "?"), date: p.annonce.date, heure: p.annonce.heure, adv: p.annonce.team, lieu: { dom: "À l'extérieur", ext: "À domicile", ind: "Lieu à définir" }[p.annonce.lieu], chez: p.annonce.lieu === "dom" ? p.annonce.team.commune : p.annonce.lieu === "ext" ? team.commune : "" }));
+    // On garde les matchs validés, et les annulés seulement s'ils sont à venir (pour en garder la trace)
+    const list = ms.filter(m => m.statut === "acceptee" || m.date >= today).sort((x, y) => x.date.localeCompare(y.date));
+    const contacts = await Promise.all(list.map(m => m.adv && m.statut === "acceptee" ? api.contactOf(m.adv.id).catch(() => null) : null));
+    ui.matchs = list.map((m, i) => Object.assign({}, m, { contact: contacts[i] }));
     const wait = sent.filter(p => p.statut === "en_attente" && p.annonce);
-    const cards = ms.map((m, i) => { const c = contacts[i];
+    const cards = ui.matchs.map(m => {
+      const c = m.contact, futur = m.date >= today, lieuTxt = [m.gymnase || m.stade, m.chez].filter(Boolean).join(", ");
+      if (m.statut === "annulee") return `<article class="card annule">${dateBox(m.date, m.heure)}<h3><span>${esc(m.titre)}</span></h3>
+        <span class="status no">Annulé ${m.annulePar === team.id ? "par toi" : "par " + esc(m.adv ? m.adv.club : "l'autre club")}</span>${m.motif ? `<p class="msg">« ${esc(m.motif)} »</p>` : ""}</article>`;
+      const tel = c && c.tel ? String(c.tel).replace(/[^+0-9]/g, "") : "";
+      const wa = tel ? (tel.startsWith("+") ? tel.slice(1) : tel.startsWith("0") && tel.length === 10 ? "33" + tel.slice(1) : tel) : "";
+      const waTxt = encodeURIComponent(`Bonjour, c'est ${team.club} (${cat(team.categorie)}) via FootMatch, pour notre match du ${longDate(m.date)}${m.heure ? " à " + m.heure : ""} ⚽`);
+      const annul = ui.cancelMatch === m.id ? `<form data-form="annuler-match" data-id="${esc(m.id)}" class="cancel-box">
+          <label for="mo-${esc(m.id)}">Motif (facultatif, envoyé à ${esc(m.adv ? m.adv.club : "l'autre club")})</label>
+          <textarea id="mo-${esc(m.id)}" name="motif" maxlength="200" placeholder="ex. Gymnase indisponible, pas assez de joueurs…"></textarea>
+          <div class="act"><button class="btn danger" type="submit">Confirmer l'annulation</button><button class="btn ghost" type="button" data-act="cancel-match-no">Garder le match</button></div></form>`
+        : (futur ? `<button class="btn-link danger-link" type="button" data-act="cancel-match" data-id="${esc(m.id)}">Annuler ${m.tn ? "cette participation" : "ce match"}</button>` : "");
       return `<article class="card">${dateBox(m.date, m.heure)}<h3><span>${esc(m.titre)}</span></h3>
         <div class="chips"><span class="chip y">${esc(m.lieu)}</span>${m.chez ? `<span class="chip">${esc(m.chez)}</span>` : ""}${gym(m)}</div>
-        <p class="msg">${esc(longDate(m.date))}</p>
-        ${c ? `<div class="contact"><b>${esc(c.nom)}</b>${c.tel ? `<span>${esc(c.tel)} · <a href="tel:${esc(String(c.tel).replace(/[^+0-9]/g, ""))}">Appeler</a></span>` : ""}${c.email ? `<span>${esc(c.email)}</span>` : ""}</div>` : ""}</article>`; }).join("");
+        <p class="msg">${esc(longDate(m.date))}${m.heure ? " à " + esc(m.heure) : ""}</p>
+        ${c ? `<div class="contact"><b>${esc(c.nom)}</b>${c.tel ? `<span>${esc(c.tel)}</span>` : ""}${c.email ? `<span>${esc(c.email)}</span>` : ""}</div>` : ""}
+        <div class="quick">
+          ${tel ? `<a class="btn ghost" href="tel:${esc(tel)}">📞 Appeler</a>` : ""}
+          ${wa ? `<a class="btn wa" href="https://wa.me/${esc(wa)}?text=${waTxt}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+          ${futur ? `<button class="btn ghost" type="button" data-act="ics" data-id="${esc(m.id)}">📅 Agenda</button>` : ""}
+          ${lieuTxt ? `<a class="btn ghost" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lieuTxt)}" target="_blank" rel="noopener">🧭 Itinéraire</a>` : ""}
+        </div>
+        ${annul}</article>`; }).join("");
     const waits = wait.map(p => `<article class="card">${dateBox(p.annonce.date, p.annonce.heure)}<h3><span>${esc(p.annonce.team ? p.annonce.team.club : "")}</span></h3><span class="status wait">En attente de leur réponse</span><div class="act"><button class="btn ghost" data-act="cancel" data-id="${esc(p.id)}">Retirer ma proposition</button></div></article>`).join("");
     return `<div class="section"><h1>Mes matchs</h1>
       <div class="list">${cards || emptyBox("Pas encore de match validé", "Propose ton équipe sur une date libre, ou valide une proposition reçue sur tes annonces.", `<a class="btn" href="#trouver" style="margin-top:14px">Trouver un match</a>`)}</div>
       ${waits ? `<h2 style="margin-top:28px">Mes propositions en attente</h2><div class="list">${waits}</div>` : ""}</div>`;
   };
+
+  // Fichier agenda (.ics) : s'ouvre dans le calendrier du téléphone ou de l'ordinateur
+  function icsMatch(m) {
+    const e = v => String(v || "").replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
+    const d = m.date.replace(/-/g, ""), now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    let start, end;
+    if (m.heure && /^\d{1,2}:\d{2}/.test(m.heure)) {
+      const [h, mi] = m.heure.split(":").map(Number), fin = new Date(2000, 0, 1, h + 2, mi);
+      start = "DTSTART:" + d + "T" + String(h).padStart(2, "0") + String(mi).padStart(2, "0") + "00";
+      const nd = fin.getDate() > 1 ? (() => { const x = parseD(m.date); x.setDate(x.getDate() + 1); return x.getFullYear() + String(x.getMonth() + 1).padStart(2, "0") + String(x.getDate()).padStart(2, "0"); })() : d;
+      end = "DTEND:" + nd + "T" + String(fin.getHours()).padStart(2, "0") + String(fin.getMinutes()).padStart(2, "0") + "00";
+    } else {
+      const x = parseD(m.date); x.setDate(x.getDate() + 1);
+      start = "DTSTART;VALUE=DATE:" + d; end = "DTEND;VALUE=DATE:" + x.getFullYear() + String(x.getMonth() + 1).padStart(2, "0") + String(x.getDate()).padStart(2, "0");
+    }
+    const c = m.contact, lieu = [m.gymnase || m.stade, m.chez].filter(Boolean).join(", ");
+    const desc = [m.fmt, m.lieu, c ? "Contact : " + [c.nom, c.tel, c.email].filter(Boolean).join(" · ") : "", "Organisé via footmatch.fr"].filter(Boolean).join("\n");
+    return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FootMatch//FR", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
+      "UID:" + m.id + "@footmatch.fr", "DTSTAMP:" + now, start, end,
+      "SUMMARY:" + e("⚽ " + team.club + " " + m.titre), lieu ? "LOCATION:" + e(lieu) : "", "DESCRIPTION:" + e(desc),
+      "BEGIN:VALARM", "TRIGGER:-PT3H", "ACTION:DISPLAY", "DESCRIPTION:" + e("Match " + m.titre), "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+  }
 
   // --- radar
   let ro;
@@ -449,6 +493,14 @@
         if (!ui.confirmTeamDel) { ui.confirmTeamDel = true; render(); return; }
         busy(b, true); const nom = team.club + " · " + cat(team.categorie);
         team = await api.deleteTeam(); resetTeamUi(); toast(`Équipe ${nom} supprimée.`); go("equipe");
+      }
+      else if (act === "cancel-match") { ui.cancelMatch = id; render(); }
+      else if (act === "cancel-match-no") { ui.cancelMatch = null; render(); }
+      else if (act === "ics") {
+        const m = (ui.matchs || []).find(x => x.id === id); if (!m) return;
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([icsMatch(m)], { type: "text/calendar;charset=utf-8" }));
+        a.download = "match-" + m.date + ".ics"; document.body.appendChild(a); a.click(); a.remove();
+        toast("Ouvre le fichier pour l'ajouter à ton agenda.");
       }
       else if (act === "edit-cancel") { ui.edit = null; go("annonces"); }
       else if (act === "del") {
@@ -582,6 +634,9 @@
         toast(api.mode === "demo" ? "Annonce publiée. Un club fictif va répondre dans quelques secondes." : "Annonce publiée.");
         if (!shareState().done) setTimeout(() => openShare("Ton annonce est en ligne ! Pour recevoir un maximum de propositions, partage FootMatch aux clubs et coachs autour de toi 😉"), 1200);
         go("annonces");
+      } else if (kind === "annuler-match") {
+        await api.cancelMatch(f.dataset.id, (d.motif || "").trim());
+        ui.cancelMatch = null; toast("Match annulé. L'autre club est prévenu."); render();
       } else if (kind === "propose") {
         await api.propose(f.dataset.id, d.message.trim());
         ui.open = null; toast("Proposition envoyée au club."); render();
@@ -595,7 +650,7 @@
     }
   });
 
-  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; if (route() !== "publier") ui.edit = null; if (route() !== "equipe") ui.newTeam = false; ui.teamMenu = false; window.scrollTo(0, 0); render(); });
+  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; if (route() !== "publier") ui.edit = null; ui.cancelMatch = null; if (route() !== "equipe") ui.newTeam = false; ui.teamMenu = false; window.scrollTo(0, 0); render(); });
 
   // --- logo : recadrage carré 256 px
   function resizeLogo(file) {
