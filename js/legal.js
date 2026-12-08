@@ -1,7 +1,7 @@
 // FootMatch — pages légales (mentions légales, confidentialité, CGU)
 window.FM = window.FM || {};
 (function () {
-  const MAJ = "7 décembre 2026";
+  const MAJ = "8 décembre 2026";
   const CONTACT = "contact@footmatch.fr";
 
   const mentions = `
@@ -29,15 +29,19 @@ window.FM = window.FM || {};
 <h2>Données collectées</h2>
 <ul>
 <li><b>Compte :</b> adresse e-mail et mot de passe (le mot de passe est chiffré, personne ne peut le lire).</li>
-<li><b>Fiche équipe :</b> nom du club, catégorie, format, niveau, commune et position approximative (centre de la commune), stade ou gymnase, logo si tu en ajoutes un.</li>
+<li><b>Fiche équipe</b> (une par équipe, un compte pouvant en gérer plusieurs) : nom du club, catégorie, format, niveau, commune et position approximative (centre de la commune), stade ou gymnase, logo si tu en ajoutes un, réglages des alertes (activées ou non, rayon).</li>
 <li><b>Contact du responsable :</b> nom, téléphone et e-mail que tu renseignes.</li>
-<li><b>Activité :</b> annonces publiées, propositions envoyées ou reçues, matchs validés, date d'acceptation des conditions d'utilisation.</li>
+<li><b>Activité :</b> annonces publiées, propositions envoyées ou reçues, matchs validés, date d'acceptation des conditions d'utilisation, dates d'inscription et de dernière connexion.</li>
+<li><b>Notifications :</b> si tu les actives, un identifiant technique d'abonnement propre à ton navigateur ou ton téléphone (il ne permet pas de t'identifier en dehors de FootMatch).</li>
 </ul>
 <p>Aucune donnée bancaire n'est collectée. Aucune donnée n'est vendue.</p>
 <h2>Pourquoi ces données</h2>
 <ul>
 <li>Faire fonctionner le service : créer ton compte, afficher ton équipe et tes annonces, calculer les distances, mettre les clubs en relation.</li>
-<li>T'envoyer les e-mails liés au service : confirmation d'inscription, mot de passe oublié, nouvelle proposition, match validé.</li>
+<li>T'envoyer les e-mails liés au service : confirmation d'inscription, mot de passe oublié, nouvelle proposition, match validé, modification d'une annonce sur laquelle tu t'es proposé.</li>
+<li>T'envoyer, si tu ne les désactives pas, un e-mail récapitulatif (1 par jour maximum) des nouvelles dates publiées près de chez toi. Tu peux le couper à tout moment dans l'onglet Équipe.</li>
+<li>T'envoyer des notifications sur ton téléphone, uniquement si tu les actives. Tu peux les désactiver dans l'onglet Équipe ou dans les réglages de ton appareil.</li>
+<li>Suivre l'utilisation du service (nombre d'inscrits, d'annonces, de matchs) pour l'améliorer.</li>
 <li>Assurer la sécurité du service et répondre à tes demandes.</li>
 </ul>
 <p>Base légale : l'exécution des conditions d'utilisation que tu acceptes à l'inscription (article 6.1.b du RGPD), et l'intérêt légitime de l'éditeur pour la sécurité du service (article 6.1.f).</p>
@@ -45,11 +49,12 @@ window.FM = window.FM || {};
 <ul>
 <li><b>Les clubs inscrits</b> voient ta fiche équipe (nom, catégorie, format, niveau, commune, logo) et tes annonces.</li>
 <li><b>Ton contact (nom, téléphone, e-mail)</b> n'est visible que par le club avec qui tu valides un match ou que tu inscris à ton tournoi.</li>
+<li><b>L'éditeur</b> accède, pour gérer le service, à la liste des comptes (e-mail, équipes, dates d'inscription et de dernière connexion) et à des statistiques d'utilisation.</li>
 <li><b>Les prestataires techniques</b> qui font fonctionner le service, uniquement pour ce besoin : Supabase (base de données et comptes, région Europe), GitHub (hébergement du site), Resend (envoi des e-mails), OVH (nom de domaine et messagerie). Si tu actives les notifications, elles transitent par le service de notification de ton navigateur ou de ton téléphone (Google, Apple ou Mozilla). La saisie d'une commune interroge l'API publique geo.api.gouv.fr de l'État.</li>
 </ul>
 <p>Certains de ces prestataires sont établis aux États-Unis. Les transferts de données correspondants sont encadrés par les garanties prévues par le RGPD (notamment les clauses contractuelles types de la Commission européenne).</p>
 <h2>Durée de conservation</h2>
-<p>Tes données sont conservées tant que ton compte existe. Quand tu supprimes ton compte, toutes tes données (compte, équipe, contact, logo, annonces, propositions) sont effacées immédiatement. Un compte inactif pendant 3 ans peut être supprimé, après un e-mail de prévenance.</p>
+<p>Tes données sont conservées tant que ton compte existe. Quand tu supprimes ton compte, toutes tes données (compte, équipes, contacts, logos, annonces, propositions, abonnements aux notifications) sont effacées immédiatement. Tu peux aussi supprimer une seule équipe sans supprimer ton compte. Un compte inactif pendant 3 ans peut être supprimé, après un e-mail de prévenance.</p>
 <h2>Cookies et stockage</h2>
 <p>FootMatch n'utilise aucun cookie publicitaire ni outil de mesure d'audience. Seuls des éléments techniques indispensables sont enregistrés sur ton appareil : ta session de connexion, tes filtres de recherche et le choix d'installer ou non l'appli. Ils ne nécessitent pas de consentement.</p>
 <h2>Tes droits</h2>
@@ -71,7 +76,7 @@ window.FM = window.FM || {};
 <p>FootMatch est un service gratuit qui permet aux clubs et équipes de football amateurs de publier leurs dates libres et de trouver des adversaires pour des matchs amicaux ou des tournois. En créant un compte, tu acceptes les présentes conditions.</p>
 <h2>2. Compte</h2>
 <ul>
-<li>Le compte est créé par un adulte responsable de l'équipe (coach, dirigeant, éducateur).</li>
+<li>Le compte est créé par un adulte responsable de l'équipe (coach, dirigeant, éducateur). Un même compte peut gérer plusieurs équipes, dans la limite de 12.</li>
 <li>Tu t'engages à fournir des informations exactes et à les tenir à jour.</li>
 <li>Tu es responsable de la confidentialité de ton mot de passe et des actions faites depuis ton compte.</li>
 </ul>
