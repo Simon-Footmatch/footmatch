@@ -111,6 +111,10 @@ FM.createLocalApi = function () {
       const n = Object.assign({ id: uid(), team_id: me.id, statut: "ouverte", created_at: Date.now() }, a);
       mem.annonces.push(n); save(); simulateReply(n); return clone(n);
     },
+    async updateAnnonce(id, a) {
+      const x = mem.annonces.find(y => y.id === id); if (!x) throw new Error("Annonce introuvable.");
+      Object.assign(x, a); save(); return clone(x);
+    },
     async deleteAnnonce(id) {
       mem.annonces = mem.annonces.filter(a => a.id !== id);
       mem.propositions = mem.propositions.filter(p => p.annonce_id !== id); save();

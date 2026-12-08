@@ -113,6 +113,7 @@ FM.createSupabaseApi = async function (url, key) {
       return chk(await sb.from("propositions").select("*, annonce:annonces(*, team:teams(*))").eq("team_id", team.id));
     },
     async createAnnonce(a) { const r = chk(await sb.from("annonces").insert(Object.assign({ team_id: team.id }, a)).select().single()); notify(); return r; },
+    async updateAnnonce(id, a) { const r = chk(await sb.from("annonces").update(a).eq("id", id).select().single()); notify(); return r; },
     async deleteAnnonce(id) { chk(await sb.from("annonces").delete().eq("id", id)); notify(); },
     async propose(annonceId, message) {
       const { error } = await sb.from("propositions").insert({ annonce_id: annonceId, team_id: team.id, message });
