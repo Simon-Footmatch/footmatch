@@ -190,3 +190,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .card.annule{opacity:.75}
 .card>.quick,.card>.cancel-box,.card>.btn-link{grid-column:1/-1}
 .card>.btn-link{justify-self:start}
+/* défis */
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:light-dark(#e6eee8,#1a2e21);padding:4px;border-radius:12px;margin-top:12px}
+.modes button{border:0;background:transparent;border-radius:9px;padding:10px 8px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;min-height:44px}
+.modes button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12);color:#0f6b34}
+.team-card>.av{grid-row:span 2;align-self:start}
+.defi-head{display:flex;align-items:center;gap:12px;margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.defi-head b{display:block}.defi-head small{color:var(--mute)}
+.card.defi{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}

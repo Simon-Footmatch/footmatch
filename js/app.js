@@ -84,6 +84,8 @@
     const mine = await api.myAnnonces();
     const n = mine.reduce((s, a) => s + (a.statut === "ouverte" ? (a.propositions || []).filter(p => p.statut === "en_attente").length : 0), 0);
     b.hidden = !n; b.textContent = n;
+    const bm = $("#badge-m");
+    if (bm) { const [recus, sent] = await Promise.all([api.myDefisRecus ? api.myDefisRecus() : [], api.myPropositions()]); const k = recus.filter(a => !sent.some(p => p.annonce_id === a.id)).length; bm.hidden = !k; bm.textContent = k; }
   }
 
   function frErr(e) {
@@ -238,7 +240,33 @@
     </div>`;
   };
 
+  const modes = () => api.defis ? `<div class="modes" role="tablist"><button type="button" role="tab" data-act="mode-annonces" class="${ui.trouverMode !== "equipes" ? "on" : ""}">📅 Dates libres</button><button type="button" role="tab" data-act="mode-equipes" class="${ui.trouverMode === "equipes" ? "on" : ""}">👥 Équipes</button></div>` : "";
+
+  // Équipes autour de moi : on peut leur proposer un match directement, même sans annonce de leur part
+  V.equipesProches = async () => {
+    const all = await api.listTeams();
+    const mc = cat(team.categorie);
+    const proche = c => c === mc || catAuDessus(mc) === c || catAuDessus(c) === mc;
+    const list = all.map(t => Object.assign(t, { km: km(team, t) }))
+      .filter(t => t.km != null && t.km <= ui.rayon && (!ui.memeCat || proche(cat(t.categorie))))
+      .sort((x, y) => x.km - y.km);
+    ui.teamsList = list;
+    const cards = list.map(t => `<article class="card team-card">${av(t)}
+        <h3><span>${esc(t.club)}</span><span class="km">${Math.round(t.km)} km</span></h3>
+        <div class="chips"><span class="chip">${esc(cat(t.categorie))}</span>${catAuDessus(mc) === cat(t.categorie) ? `<span class="chip y">Surclassement</span>` : ""}<span class="chip">${esc(t.format)}</span><span class="chip">${esc(niv(t.niveau))}</span><span class="chip">${esc(t.commune)}</span></div>
+        <div class="act"><button class="btn acc" type="button" data-act="defier" data-id="${esc(t.id)}">⚽ Proposer un match</button></div></article>`).join("");
+    return `<div class="section">
+      <h1>Équipes autour de toi</h1>
+      ${modes()}
+      <p class="muted" style="margin-top:10px">Propose directement une date à une équipe, même si elle n'a rien publié. Elle reçoit une notification et peut accepter ou décliner.</p>
+      <label for="rayon" style="margin-top:14px">Rayon : <span id="rv">${ui.rayon}</span> km</label><input id="rayon" type="range" min="10" max="150" step="5" value="${ui.rayon}">
+      <div class="filters"><label class="chk"><input type="checkbox" id="fcat"${ui.memeCat ? " checked" : ""}> Ma catégorie et les catégories voisines</label></div>
+      <div class="list">${cards || emptyBox("Aucune équipe dans ce rayon", "Élargis le rayon ou décoche le filtre de catégorie. Et fais connaître FootMatch autour de toi 😉", `<button class="btn" type="button" data-share="open" style="margin-top:14px">Partager FootMatch</button>`)}</div>
+    </div>`;
+  };
+
   V.trouver = async () => {
+    if (ui.trouverMode === "equipes" && api.defis) return V.equipesProches();
     const [all, mine] = await Promise.all([api.listOpenAnnonces(), api.myPropositions()]);
     const sent = {}; mine.forEach(p => { sent[p.annonce_id] = p; });
     const list = all.map(a => Object.assign(a, { km: km(team, a.team) }))
@@ -259,6 +287,7 @@
     }).join("");
     return `<div class="section">
       <h1>Matchs dispo autour de toi</h1>
+      ${modes()}
       <div class="radar">
         <div class="fig"><svg id="radar" role="img" aria-label="Carte des adversaires autour de ton terrain"></svg></div>
         <div><div class="big">${list.length}</div><p>${list.length > 1 ? "dates libres" : "date libre"} à moins de ${ui.rayon} km de ${esc(team.commune)}</p>
@@ -275,18 +304,20 @@
 
   V.publier = () => {
     const e = ui.edit, tn = e ? e.type === "tournoi" : false;
+    const defi = ui.defi || (e && e.cible_team ? (e.cible || { id: e.cible_team, club: "l'équipe invitée" }) : null);
     const fl = fmtsFor(cat(team.categorie)), f0 = e && e.format ? e.format : (fl.includes(team.format) ? team.format : fl[0]);
     const fs = fl.includes(f0) ? fl : fl.concat([f0]);
     const cs = e ? catsOf(Object.assign({ team }, e)) : [cat(team.categorie)];
     const lieu0 = e ? e.lieu : "dom";
-    const typeField = e
+    const typeField = defi ? `<input type="hidden" name="type" value="match"><p style="margin-top:6px"><span class="chip">Match amical</span></p>` : e
       ? `<input type="hidden" name="type" value="${tn ? "tournoi" : "match"}"><p style="margin-top:6px"><span class="chip">${tn ? "Tournoi" : "Match amical"}</span></p>`
       : `<div class="seg"><input type="radio" name="type" id="t-match" value="match" checked><label for="t-match">Match amical</label><input type="radio" name="type" id="t-tournoi" value="tournoi"><label for="t-tournoi">Tournoi</label></div>`;
     const nPend = e ? (e.propositions || []).filter(p => p.statut === "en_attente").length : 0;
     return `<div class="section">
-    <h1>${e ? "Modifier mon annonce" : "Publier une date libre"}</h1>
-    <p class="muted" style="margin-top:8px">${e ? (nPend ? `${nPend} club(s) se sont déjà proposés : ils verront ta nouvelle date ou ton nouvel horaire dans l'appli.` : "Change ce que tu veux, puis enregistre.") : `Les clubs proches de ${esc(team.commune)} la verront et pourront se proposer. Tu choisis ensuite ton adversaire, ou les équipes de ton tournoi.`}</p>
-    <form data-form="annonce"${e ? ` data-id="${esc(e.id)}"` : ""}>
+    <h1>${e ? (defi ? "Modifier mon défi" : "Modifier mon annonce") : defi ? `Proposer un match à ${esc(defi.club)}` : "Publier une date libre"}</h1>
+    ${defi && !e ? `<div class="defi-head">${av(defi)}<div><b>${esc(defi.club)}</b><small>${esc(cat(defi.categorie || ""))}${defi.commune ? " · " + esc(defi.commune) : ""}${defi.km != null ? " · " + Math.round(defi.km) + " km" : ""}</small></div></div>` : ""}
+    <p class="muted" style="margin-top:8px">${defi && !e ? `${esc(defi.club)} recevra ta proposition par notification et par e-mail, et pourra l'accepter ou la décliner. Elle n'est pas visible des autres clubs.` : e ? (nPend ? `${nPend} club(s) se sont déjà proposés : ils verront ta nouvelle date ou ton nouvel horaire dans l'appli.` : "Change ce que tu veux, puis enregistre.") : `Les clubs proches de ${esc(team.commune)} la verront et pourront se proposer. Tu choisis ensuite ton adversaire, ou les équipes de ton tournoi.`}</p>
+    <form data-form="annonce"${e ? ` data-id="${esc(e.id)}"` : ""}${defi ? ` data-defi="${esc(defi.id)}"` : ""}>
       <label>Type</label>
       ${typeField}
       <label>Format</label>
@@ -299,13 +330,14 @@
       <div id="b-places"${tn ? "" : " hidden"}><label for="pl">Nombre d'équipes recherchées</label><input id="pl" name="places" type="number" min="2" max="32" value="${esc(e && tn ? e.places : 4)}"><p class="muted small" style="margin-top:6px">Le tournoi se joue chez toi. Tu valides les équipes une par une ; l'annonce se ferme quand c'est complet.</p></div>
       <div id="b-lieu"${tn ? " hidden" : ""}><label>Où jouer ?</label>
       <div class="seg">${Object.entries(LIEUX_MOI).map(([k, v]) => `<input type="radio" name="lieu" id="l-${k}" value="${k}"${k === lieu0 ? " checked" : ""}><label for="l-${k}">${v}</label>`).join("")}</div></div>
-      <label>Catégories acceptées</label>
+      ${defi ? "" : `<label>Catégories acceptées</label>
       <div class="seg">${CATS.map((c, i) => `<input type="checkbox" name="cats" id="c-${i}" value="${esc(c)}"${cs.includes(c) ? " checked" : ""}><label for="c-${i}">${esc(c)}</label>`).join("")}</div>
       <label>Niveau accepté</label>
       <div class="row"><div><select name="nmin" aria-label="Niveau minimum">${opts(NIVEAUX, e && e.niveau_min != null ? e.niveau_min : 0, true)}</select></div><div><select name="nmax" aria-label="Niveau maximum">${opts(NIVEAUX, e && e.niveau_max != null ? e.niveau_max : NIVEAUX.length - 1, true)}</select></div></div>
-      <p class="muted small" style="margin-top:6px">De… à… Laisse Loisir à R1 pour accepter tous les niveaux.</p>
+      <p class="muted small" style="margin-top:6px">De… à… Laisse Loisir à R1 pour accepter tous les niveaux.</p>`}
       <label for="m">Message (facultatif)</label><textarea id="m" name="message" maxlength="300" placeholder="ex. Terrain synthétique éclairé, 3e mi-temps offerte.">${esc(e ? (e.message || "") : "")}</textarea>
-      <button class="btn full" type="submit">${e ? "Enregistrer les modifications" : "Publier"}</button>
+      <button class="btn full" type="submit">${e ? "Enregistrer les modifications" : defi ? "Envoyer la proposition" : "Publier"}</button>
+      ${defi && !e ? `<button class="btn ghost full" type="button" data-act="defi-cancel" style="margin-top:10px">Annuler</button>` : ""}
       ${e ? `<button class="btn ghost full" type="button" data-act="edit-cancel" style="margin-top:10px">Annuler</button>` : ""}
     </form></div>`;
   };
@@ -337,7 +369,8 @@
     const cards = list.map(a => {
       const ps = (a.propositions || []).slice().sort((x, y) => (x.statut === "en_attente" ? 0 : 1) - (y.statut === "en_attente" ? 0 : 1));
       const tn = a.type === "tournoi", nAcc = ps.filter(p => p.statut === "acceptee").length;
-      const st = tn && a.statut === "ouverte" && a.date >= todayISO() ? `<span class="status wait">Tournoi · ${nAcc}/${esc(a.places)} équipes · ${ps.filter(p => p.statut === "en_attente").length} en attente</span>` : a.statut === "pourvue" ? `<span class="status ok">✓ ${tn ? "Tournoi complet" : "Adversaire trouvé"}</span>` : a.date < todayISO() ? `<span class="status no">Date passée</span>` : `<span class="status wait">Ouverte · ${ps.filter(p => p.statut === "en_attente").length} proposition(s)</span>`;
+      const cib = a.cible_team ? (a.cible || { club: "l'équipe invitée" }) : null, decline = cib && ps.some(p => p.team_id === a.cible_team && p.statut === "refusee");
+      const st = cib && a.statut === "ouverte" && a.date >= todayISO() ? (decline ? `<span class="status no">Défi décliné par ${esc(cib.club)}</span>` : `<span class="status wait">Défi envoyé · en attente de ${esc(cib.club)}</span>`) : tn && a.statut === "ouverte" && a.date >= todayISO() ? `<span class="status wait">Tournoi · ${nAcc}/${esc(a.places)} équipes · ${ps.filter(p => p.statut === "en_attente").length} en attente</span>` : a.statut === "pourvue" ? `<span class="status ok">✓ ${tn ? "Tournoi complet" : "Adversaire trouvé"}</span>` : a.date < todayISO() ? `<span class="status no">Date passée</span>` : `<span class="status wait">Ouverte · ${ps.filter(p => p.statut === "en_attente").length} proposition(s)</span>`;
       const props = ps.map(p => {
         const d = km(team, p.team);
         const btns = p.statut === "en_attente" && a.statut === "ouverte"
@@ -346,16 +379,22 @@
         return `<div class="prop"><b class="who-c">${av(p.team)}${esc(p.team ? p.team.club : "Club")}</b><div class="chips">${p.team ? `<span class="chip">${esc(cat(p.team.categorie))}</span><span class="chip">${esc(niv(p.team.niveau))}</span><span class="chip">${esc(p.team.commune)}${d != null ? " · " + Math.round(d) + " km" : ""}</span>` : ""}</div>${p.message ? `<p class="msg">« ${esc(p.message)} »</p>` : ""}${btns}</div>`;
       }).join("");
       return `<article class="card">${dateBox(a.date, a.heure)}
-        <h3><span>${tn ? "Tournoi à domicile" : esc(LIEUX_MOI[a.lieu] || "")}</span></h3><div>${st}</div><div class="chips"><span class="chip">${esc(fmtOf(Object.assign({ team }, a)))}</span>${ouvert(Object.assign({ team }, a))}${gym(withStade(Object.assign({ team }, a), team))}</div><p class="msg">${esc(a.message)}</p>
+        <h3><span>${cib ? "Défi → " + esc(cib.club) : tn ? "Tournoi à domicile" : esc(LIEUX_MOI[a.lieu] || "")}</span></h3><div>${st}</div><div class="chips"><span class="chip">${esc(fmtOf(Object.assign({ team }, a)))}</span>${ouvert(Object.assign({ team }, a))}${gym(withStade(Object.assign({ team }, a), team))}</div><p class="msg">${esc(a.message)}</p>
         ${props ? `<div class="props">${props}</div>` : ""}
-        ${a.statut === "ouverte" && a.date >= todayISO() ? `<div class="act"><button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifier</button>${!nAcc ? `<button class="btn danger" data-act="del" data-id="${esc(a.id)}">${ui.confirmDel === a.id ? "Confirmer la suppression" : "Supprimer"}</button>` : ""}</div>` : ""}</article>`;
+        ${a.statut === "ouverte" && a.date >= todayISO() ? `<div class="act">${decline ? `<button class="btn acc" data-act="open-all" data-id="${esc(a.id)}">Ouvrir à tous les clubs</button>` : ""}<button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifier</button>${!nAcc ? `<button class="btn danger" data-act="del" data-id="${esc(a.id)}">${ui.confirmDel === a.id ? "Confirmer la suppression" : "Supprimer"}</button>` : ""}</div>` : ""}</article>`;
     }).join("");
     return `<div class="section"><div class="head"><h1>Mes annonces</h1><a class="btn acc" href="#publier">+ Date</a></div>
       <div class="list">${cards || emptyBox("Aucune annonce", "Publie une date libre : les clubs du coin pourront se proposer.", `<a class="btn" href="#publier" style="margin-top:14px">Publier une date</a>`)}</div></div>`;
   };
 
   V.matchs = async () => {
-    const [mine, sent] = await Promise.all([api.myAnnonces(), api.myPropositions()]);
+    const [mine, sent, recus] = await Promise.all([api.myAnnonces(), api.myPropositions(), api.myDefisRecus ? api.myDefisRecus() : []]);
+    const defisRecus = recus.filter(a => !sent.some(p => p.annonce_id === a.id));
+    const defiCards = defisRecus.map(a => { const d = km(team, a.team);
+      return `<article class="card defi">${dateBox(a.date, a.heure)}<h3><span class="who-c">${av(a.team)}${esc(a.team ? a.team.club : "Un club")}</span>${d != null ? `<span class="km">${Math.round(d)} km</span>` : ""}</h3>
+        <div class="chips"><span class="chip y">${esc({ dom: "Chez eux", ext: "Chez toi", ind: "Lieu à définir" }[a.lieu] || "")}</span>${a.team ? `<span class="chip">${esc(cat(a.team.categorie))}</span><span class="chip">${esc(niv(a.team.niveau))}</span>` : ""}<span class="chip">${esc(fmtOf(a))}</span>${gym(withStade(a, a.lieu === "ext" ? team : a.team))}</div>
+        <p class="msg">${esc(longDate(a.date))}${a.heure ? " à " + esc(a.heure) : ""}${a.message ? `<br>« ${esc(a.message)} »` : ""}</p>
+        <div class="act"><button class="btn acc" data-act="defi-oui" data-id="${esc(a.id)}">✅ Accepter</button><button class="btn ghost" data-act="defi-non" data-id="${esc(a.id)}">Décliner</button></div></article>`; }).join("");
     const ms = [], today = todayISO();
     const garde = p => p.statut === "acceptee" || (p.statut === "annulee");
     mine.forEach(a => (a.propositions || []).filter(garde).forEach(p => ms.push({ id: p.id, statut: p.statut, annulePar: p.annulee_par, motif: p.motif_annulation, tn: a.type === "tournoi", fmt: fmtOf(Object.assign({ team }, a)), gymnase: a.gymnase, stade: fmtOf(Object.assign({ team }, a)) === "Futsal" ? "" : (a.lieu === "ext" ? (p.team && p.team.terrain) : team.terrain) || "", titre: a.type === "tournoi" ? "Tournoi · " + (p.team ? p.team.club : "") + " inscrit" : "vs " + (p.team ? p.team.club : "?"), date: a.date, heure: a.heure, adv: p.team, lieu: LIEUX_MOI[a.lieu], chez: a.lieu === "ext" ? (p.team && p.team.commune) : team.commune })));
@@ -389,7 +428,7 @@
         </div>
         ${annul}</article>`; }).join("");
     const waits = wait.map(p => `<article class="card">${dateBox(p.annonce.date, p.annonce.heure)}<h3><span>${esc(p.annonce.team ? p.annonce.team.club : "")}</span></h3><span class="status wait">En attente de leur réponse</span><div class="act"><button class="btn ghost" data-act="cancel" data-id="${esc(p.id)}">Retirer ma proposition</button></div></article>`).join("");
-    return `<div class="section"><h1>Mes matchs</h1>
+    return `<div class="section">${defiCards ? `<h1>On te défie ⚽</h1><div class="list" style="margin-bottom:28px">${defiCards}</div>` : ""}<h1>Mes matchs</h1>
       <div class="list">${cards || emptyBox("Pas encore de match validé", "Propose ton équipe sur une date libre, ou valide une proposition reçue sur tes annonces.", `<a class="btn" href="#trouver" style="margin-top:14px">Trouver un match</a>`)}</div>
       ${waits ? `<h2 style="margin-top:28px">Mes propositions en attente</h2><div class="list">${waits}</div>` : ""}</div>`;
   };
@@ -494,6 +533,12 @@
         busy(b, true); const nom = team.club + " · " + cat(team.categorie);
         team = await api.deleteTeam(); resetTeamUi(); toast(`Équipe ${nom} supprimée.`); go("equipe");
       }
+      else if (act === "mode-annonces" || act === "mode-equipes") { ui.trouverMode = act === "mode-equipes" ? "equipes" : "annonces"; render(); }
+      else if (act === "defier") { const t = (ui.teamsList || []).find(x => x.id === id); if (t) { ui.defi = t; ui.edit = null; go("publier"); } }
+      else if (act === "defi-cancel") { ui.defi = null; go("trouver"); }
+      else if (act === "defi-oui") { busy(b, true); await api.repondreDefi(id, true); toast("Match validé ! Le contact du club est juste en dessous."); render(); }
+      else if (act === "defi-non") { busy(b, true); await api.repondreDefi(id, false); toast("Défi décliné. Le club est prévenu."); render(); }
+      else if (act === "open-all") { busy(b, true); await api.ouvrirATous(id); toast("Ta date est maintenant visible par tous les clubs."); render(); }
       else if (act === "cancel-match") { ui.cancelMatch = id; render(); }
       else if (act === "cancel-match-no") { ui.cancelMatch = null; render(); }
       else if (act === "ics") {
@@ -621,14 +666,21 @@
       } else if (kind === "annonce") {
         const tn = d.type === "tournoi";
         let nmin = Number(d.nmin), nmax = Number(d.nmax); if (nmin > nmax) [nmin, nmax] = [nmax, nmin];
-        const cats = fd.getAll("cats"); if (!cats.length) throw new Error("Coche au moins une catégorie.");
-        const ouv = { categories: cats, niveau_min: nmin === 0 && nmax === NIVEAUX.length - 1 ? null : nmin, niveau_max: nmin === 0 && nmax === NIVEAUX.length - 1 ? null : nmax };
+        const defiId = f.dataset.defi || null;
+        const cats = fd.getAll("cats"); if (!cats.length && !defiId) throw new Error("Coche au moins une catégorie.");
+        if (defiId) { nmin = 0; nmax = NIVEAUX.length - 1; }
+        const ouv = { categories: defiId ? null : cats, niveau_min: nmin === 0 && nmax === NIVEAUX.length - 1 ? null : nmin, niveau_max: nmin === 0 && nmax === NIVEAUX.length - 1 ? null : nmax };
         const lieu = tn ? "dom" : d.lieu, gy = d.format === "Futsal" ? (d.gymnase || "").trim() : "";
         if (d.format === "Futsal" && lieu !== "ext" && !gy) { $("#gy").focus(); throw new Error("Indique le gymnase où tu reçois."); }
         const row = { ...ouv, format: d.format, gymnase: gy || null, type: tn ? "tournoi" : "match", places: tn ? Math.min(32, Math.max(2, Number(d.places) || 4)) : 1, date: d.date, heure: d.heure, lieu, message: d.message.trim() };
         if (f.dataset.id) {
           if (tn) { const nAcc = ((ui.edit && ui.edit.propositions) || []).filter(p => p.statut === "acceptee").length; if (row.places < nAcc) throw new Error(`Tu as déjà validé ${nAcc} équipes : il faut au moins ${nAcc} places.`); }
           await api.updateAnnonce(f.dataset.id, row); ui.edit = null; toast("Annonce modifiée."); go("annonces"); return;
+        }
+        if (defiId && ui.defi) {
+          const nom = ui.defi.club;
+          await api.createAnnonce(Object.assign(row, { cible_team: defiId }));
+          ui.defi = null; toast(`Proposition envoyée à ${nom}. Tu seras prévenu de sa réponse.`); go("annonces"); return;
         }
         await api.createAnnonce(row);
         toast(api.mode === "demo" ? "Annonce publiée. Un club fictif va répondre dans quelques secondes." : "Annonce publiée.");
@@ -650,7 +702,7 @@
     }
   });
 
-  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; if (route() !== "publier") ui.edit = null; ui.cancelMatch = null; if (route() !== "equipe") ui.newTeam = false; ui.teamMenu = false; window.scrollTo(0, 0); render(); });
+  window.addEventListener("hashchange", () => { ui.open = null; ui.confirmDel = null; if (route() !== "publier") { ui.edit = null; ui.defi = null; } ui.cancelMatch = null; if (route() !== "equipe") ui.newTeam = false; ui.teamMenu = false; window.scrollTo(0, 0); render(); });
 
   // --- logo : recadrage carré 256 px
   function resizeLogo(file) {

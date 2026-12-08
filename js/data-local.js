@@ -49,6 +49,16 @@ FM.createLocalApi = function () {
 
   function simulateReply(annonce) {
     // Simulation démo : un club fictif proche répond à ta nouvelle annonce
+    if (annonce.cible_team) {
+      // Démo : le club défié accepte au bout de quelques secondes
+      setTimeout(() => {
+        const a = mem.annonces.find(x => x.id === annonce.id); if (!a || a.statut !== "ouverte") return;
+        mem.propositions.push({ id: uid(), annonce_id: a.id, team_id: a.cible_team, statut: "acceptee", created_at: Date.now() });
+        a.statut = "pourvue"; save();
+        FM.onDemoEvent && FM.onDemoEvent((teamById(a.cible_team) || {}).club + " a accepté ton défi (simulation démo)");
+      }, 5000);
+      return;
+    }
     setTimeout(() => {
       const me = myTeam(); if (!me) return;
       const a = mem.annonces.find(x => x.id === annonce.id);
@@ -112,15 +122,29 @@ FM.createLocalApi = function () {
     },
     async myContact() { const me = myTeam(); return me ? clone(mem.contacts[me.id] || null) : null; },
 
+    get defis() { return true; },
+    async listTeams() { return clone(mem.teams.filter(t => t.owner !== ME)); },
+    async myDefisRecus() {
+      const me = myTeam(); if (!me) return [];
+      return clone(mem.annonces.filter(a => a.cible_team === me.id && a.statut === "ouverte" && a.date >= today()).map(a => Object.assign({}, a, { team: teamById(a.team_id) })));
+    },
+    async repondreDefi(id, accepte) {
+      const me = myTeam(), a = mem.annonces.find(x => x.id === id && x.cible_team === me.id && x.statut === "ouverte");
+      if (!a) throw new Error("Défi introuvable ou déjà traité");
+      mem.propositions.push({ id: uid(), annonce_id: a.id, team_id: me.id, statut: accepte ? "acceptee" : "refusee", created_at: Date.now() });
+      if (accepte) a.statut = "pourvue"; save();
+    },
+    async ouvrirATous(id) { const a = mem.annonces.find(x => x.id === id); if (a) { a.cible_team = null; save(); } },
     async listOpenAnnonces() {
       const me = myTeam(); const d = today();
-      return clone(mem.annonces.filter(a => a.statut === "ouverte" && a.date >= d && (!me || a.team_id !== me.id))
+      return clone(mem.annonces.filter(a => a.statut === "ouverte" && a.date >= d && !a.cible_team && (!me || a.team_id !== me.id))
         .map(a => Object.assign({}, a, { team: teamById(a.team_id) })));
     },
     async myAnnonces() {
       const me = myTeam(); if (!me) return [];
       return clone(mem.annonces.filter(a => a.team_id === me.id).map(a => Object.assign({}, a, {
-        propositions: mem.propositions.filter(p => p.annonce_id === a.id).map(p => Object.assign({}, p, { team: teamById(p.team_id) }))
+        propositions: mem.propositions.filter(p => p.annonce_id === a.id).map(p => Object.assign({}, p, { team: teamById(p.team_id) })),
+        cible: a.cible_team ? teamById(a.cible_team) : null
       })));
     },
     async myPropositions() {

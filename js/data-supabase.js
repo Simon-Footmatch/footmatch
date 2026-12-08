@@ -33,6 +33,9 @@ FM.createSupabaseApi = async function (url, key) {
   // Un compte peut gérer plusieurs équipes : « team » est l'équipe active (mémorisée sur l'appareil)
   const savedTeam = () => { try { return localStorage.getItem("fm-team"); } catch (e) { return null; } };
   const rememberTeam = id => { try { id ? localStorage.setItem("fm-team", id) : localStorage.removeItem("fm-team"); } catch (e) {} };
+  // Les défis n'existent qu'une fois le script SQL lancé : on vérifie que la colonne est là
+  let defis = false;
+  async function probeDefis() { const { error } = await sb.from("annonces").select("cible_team").limit(1); defis = !error; }
   async function loadTeam() {
     if (!user) { team = null; teams = []; return null; }
     teams = chk(await sb.from("teams").select("*").eq("owner", user.id).order("created_at"));
@@ -63,8 +66,9 @@ FM.createSupabaseApi = async function (url, key) {
       recovery = false;
       const { data } = await sb.auth.getUser(); user = data.user || null; await loadTeam(); return user;
     },
-    async init() { const { data } = await sb.auth.getUser(); user = data.user || null; await loadTeam(); return user; },
-    async signIn(email, password) { const d = chk(await sb.auth.signInWithPassword({ email, password })); user = d.user; await loadTeam(); return user; },
+    async init() { const { data } = await sb.auth.getUser(); user = data.user || null; await Promise.all([loadTeam(), user ? probeDefis() : null]); return user; },
+    get defis() { return defis; },
+    async signIn(email, password) { const d = chk(await sb.auth.signInWithPassword({ email, password })); user = d.user; await Promise.all([loadTeam(), probeDefis()]); return user; },
     async signUp(email, password, meta) {
       const d = chk(await sb.auth.signUp({ email, password, options: { data: meta || {}, emailRedirectTo: location.origin + "/" } }));
       user = d.session ? d.user : null;
@@ -134,17 +138,25 @@ FM.createSupabaseApi = async function (url, key) {
 
     async listOpenAnnonces() {
       let q = sb.from("annonces").select("*, team:teams!annonces_team_id_fkey(*)").eq("statut", "ouverte").gte("date", iso()).order("date");
+      if (defis) q = q.is("cible_team", null);
       if (team) q = q.neq("team_id", team.id);
       return chk(await q);
     },
     async myAnnonces() {
       if (!team) return [];
-      return chk(await sb.from("annonces").select("*, propositions(*, team:teams!propositions_team_id_fkey(*))").eq("team_id", team.id).order("date"));
+      return chk(await sb.from("annonces").select("*, propositions(*, team:teams!propositions_team_id_fkey(*))" + (defis ? ", cible:teams!annonces_cible_team_fkey(*)" : "")).eq("team_id", team.id).order("date"));
     },
     async myPropositions() {
       if (!team) return [];
       return chk(await sb.from("propositions").select("*, annonce:annonces(*, team:teams!annonces_team_id_fkey(*))").eq("team_id", team.id));
     },
+    async listTeams() { return chk(await sb.from("teams").select("*").neq("owner", user.id)); },
+    async myDefisRecus() {
+      if (!defis || !team) return [];
+      return chk(await sb.from("annonces").select("*, team:teams!annonces_team_id_fkey(*)").eq("cible_team", team.id).eq("statut", "ouverte").gte("date", iso()).order("date"));
+    },
+    async repondreDefi(id, accepte) { chk(await sb.rpc("repondre_defi", { p_annonce: id, p_accepte: accepte })); notify(); },
+    async ouvrirATous(id) { chk(await sb.from("annonces").update({ cible_team: null }).eq("id", id)); notify(); },
     async createAnnonce(a) { const r = chk(await sb.from("annonces").insert(Object.assign({ team_id: team.id }, a)).select().single()); notify(); return r; },
     async updateAnnonce(id, a) { const r = chk(await sb.from("annonces").update(a).eq("id", id).select().single()); notify(); return r; },
     async deleteAnnonce(id) { chk(await sb.from("annonces").delete().eq("id", id)); notify(); },
