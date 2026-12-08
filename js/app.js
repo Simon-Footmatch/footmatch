@@ -118,7 +118,16 @@
       <button class="btn full" type="submit">${ui.authMode === "login" ? "Se connecter" : "Créer mon compte"}</button>
       ${ui.authMode === "login" ? `<button class="btn ghost full" type="button" data-act="auth-forgot" style="margin-top:10px">Mot de passe oublié ?</button>` : ""}
       <button class="btn ghost full" type="button" data-act="auth-switch" style="margin-top:10px">${ui.authMode === "login" ? "Pas encore de compte ? Inscris ton club" : "Déjà un compte ? Connecte-toi"}</button>
-    </form></div>`;
+    </form>
+    <section class="section about">
+      <h2>Comment ça marche ?</h2>
+      <ol>
+        <li><strong>Inscris ton équipe</strong> : club, catégorie, niveau, stade ou gymnase.</li>
+        <li><strong>Publie tes dates libres</strong> : match amical, tournoi ou futsal, à domicile ou à l'extérieur.</li>
+        <li><strong>Reçois des propositions</strong> des clubs proches de chez toi et valide le match en un clic.</li>
+      </ol>
+      <p class="muted small" style="margin-top:12px">FootMatch est gratuit et ouvert à tous les clubs de foot amateurs : seniors, vétérans, féminines et jeunes (U13 à U19), du loisir au niveau régional. Fini les heures passées sur les groupes Facebook pour trouver un adversaire.</p>
+    </section></div>`;
   };
 
   V.legal = r => `<div class="section legal">${FM.legal[r]}<p style="margin-top:24px"><button class="btn ghost" type="button" data-act="back">← Retour</button></p></div>`;

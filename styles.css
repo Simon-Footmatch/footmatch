@@ -152,3 +152,4 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .share-later{margin-top:12px;border:0;background:none;color:var(--mute);font-size:14px;text-decoration:underline;cursor:pointer;padding:8px}
 @media(min-width:600px){.modal{align-items:center}}
 @keyframes fmfade{from{opacity:0}}@keyframes fmup{from{transform:translateY(30px);opacity:0}}
+.about{margin-top:28px}.about ol{margin:12px 0 0;padding-left:20px;line-height:1.5}.about li{margin-bottom:6px}
