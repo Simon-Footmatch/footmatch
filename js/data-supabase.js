@@ -133,17 +133,17 @@ FM.createSupabaseApi = async function (url, key) {
     async myContact() { if (!team) return null; return chk(await sb.from("team_contacts").select("*").eq("team_id", team.id).maybeSingle()); },
 
     async listOpenAnnonces() {
-      let q = sb.from("annonces").select("*, team:teams(*)").eq("statut", "ouverte").gte("date", iso()).order("date");
+      let q = sb.from("annonces").select("*, team:teams!annonces_team_id_fkey(*)").eq("statut", "ouverte").gte("date", iso()).order("date");
       if (team) q = q.neq("team_id", team.id);
       return chk(await q);
     },
     async myAnnonces() {
       if (!team) return [];
-      return chk(await sb.from("annonces").select("*, propositions(*, team:teams(*))").eq("team_id", team.id).order("date"));
+      return chk(await sb.from("annonces").select("*, propositions(*, team:teams!propositions_team_id_fkey(*))").eq("team_id", team.id).order("date"));
     },
     async myPropositions() {
       if (!team) return [];
-      return chk(await sb.from("propositions").select("*, annonce:annonces(*, team:teams(*))").eq("team_id", team.id));
+      return chk(await sb.from("propositions").select("*, annonce:annonces(*, team:teams!annonces_team_id_fkey(*))").eq("team_id", team.id));
     },
     async createAnnonce(a) { const r = chk(await sb.from("annonces").insert(Object.assign({ team_id: team.id }, a)).select().single()); notify(); return r; },
     async updateAnnonce(id, a) { const r = chk(await sb.from("annonces").update(a).eq("id", id).select().single()); notify(); return r; },
