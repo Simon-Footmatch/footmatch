@@ -4,9 +4,11 @@
   const view = $("#view");
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const CATS = ["Seniors", "Vétérans", "Féminines", "U19", "U17", "U15", "U13"];
+  const CATS = ["Seniors", "Vétérans", "Féminines", "U19", "U17", "U15", "U13", "U9"];
   const cat = c => String(c || "").startsWith("Vétérans") ? "Vétérans" : (c || "");
   const FORMATS = ["Foot à 11", "Foot à 8", "Foot à 5", "Futsal"];
+  // U9 : foot à 5 ou à 8 uniquement
+  const fmtsFor = c => c === "U9" ? ["Foot à 5", "Foot à 8"] : FORMATS;
   const NIVEAUX = ["Loisir", "D5", "D4", "D3", "D2", "D1", "R3", "R2", "R1"];
   const LIEUX = { dom: "Chez eux", ext: "Chez toi", ind: "Domicile ou extérieur" };
   const LIEUX_MOI = { dom: "À domicile", ext: "À l'extérieur", ind: "Les deux" };
@@ -126,7 +128,7 @@
         <li><strong>Publie tes dates libres</strong> : match amical, tournoi ou futsal, à domicile ou à l'extérieur.</li>
         <li><strong>Reçois des propositions</strong> des clubs proches de chez toi et valide le match en un clic.</li>
       </ol>
-      <p class="muted small" style="margin-top:12px">FootMatch est gratuit et ouvert à tous les clubs de foot amateurs : seniors, vétérans, féminines et jeunes (U13 à U19), du loisir au niveau régional. Fini les heures passées sur les groupes Facebook pour trouver un adversaire.</p>
+      <p class="muted small" style="margin-top:12px">FootMatch est gratuit et ouvert à tous les clubs de foot amateurs : seniors, vétérans, féminines et jeunes (U9 à U19), du loisir au niveau régional. Fini les heures passées sur les groupes Facebook pour trouver un adversaire.</p>
     </section></div>`;
   };
 
@@ -166,7 +168,7 @@
         <label for="club">Nom du club</label><input id="club" name="club" required maxlength="60" value="${esc(t.club)}" placeholder="ex. ES Sains-Saint-Fuscien">
         <div class="row">
           <div><label for="cat">Catégorie</label><select id="cat" name="categorie">${opts(CATS, cat(t.categorie) || "Seniors")}</select></div>
-          <div><label for="fmt">Format</label><select id="fmt" name="format">${opts(FORMATS, t.format || "Foot à 11")}</select></div>
+          <div><label for="fmt">Format</label><select id="fmt" name="format">${(() => { const l = fmtsFor(cat(t.categorie) || "Seniors"); return opts(l, l.includes(t.format) ? t.format : l[0]); })()}</select></div>
         </div>
         <label for="niv">Niveau</label><select id="niv" name="niveau">${opts(NIVEAUX, t.niveau ?? 0, true)}</select>
         <label for="commune">Commune du terrain</label>
@@ -249,7 +251,7 @@
       <label>Type</label>
       <div class="seg"><input type="radio" name="type" id="t-match" value="match" checked><label for="t-match">Match amical</label><input type="radio" name="type" id="t-tournoi" value="tournoi"><label for="t-tournoi">Tournoi</label></div>
       <label>Format</label>
-      <div class="seg">${FORMATS.map((f, i) => `<input type="radio" name="format" id="f-${i}" value="${esc(f)}"${f === team.format ? " checked" : ""}><label for="f-${i}">${esc(f)}</label>`).join("")}</div>
+      <div class="seg">${(() => { return fmtsFor(cat(team.categorie)); })().map((f, i, l) => `<input type="radio" name="format" id="f-${i}" value="${esc(f)}"${f === (l.includes(team.format) ? team.format : l[0]) ? " checked" : ""}><label for="f-${i}">${esc(f)}</label>`).join("")}</div>
       <div id="b-gym"${team.format === "Futsal" ? "" : " hidden"}><label for="gy">Gymnase (nom et adresse)</label><input id="gy" name="gymnase" maxlength="150" value="${esc(team.gymnase || "")}" placeholder="ex. Gymnase Jules Verne, rue des Sports, Amiens"><p class="muted small" style="margin-top:6px">Obligatoire si tu reçois. Laisse vide si tu joues uniquement à l'extérieur.</p></div>
       <div class="row">
         <div><label for="d">Date</label><input id="d" name="date" type="date" min="${todayISO()}" required></div>
@@ -423,6 +425,11 @@
       return;
     }
     if (t.id === "ffmt") { ui.memeFormat = t.checked; saveFiltres(); render(); }
+    if (t.id === "cat" && $("#fmt")) {
+      const l = fmtsFor(t.value), cur = $("#fmt").value;
+      $("#fmt").innerHTML = opts(l, l.includes(cur) ? cur : l[0]);
+      $("#fmt").dispatchEvent(new Event("change", { bubbles: true }));
+    }
     if (t.name === "format" && $("#b-gym")) { $("#b-gym").hidden = t.value !== "Futsal"; }
     if (t.name === "type") { const tn = t.value === "tournoi"; $("#b-places").hidden = !tn; $("#b-lieu").hidden = tn; }
   });
