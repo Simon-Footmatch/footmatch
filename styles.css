@@ -206,3 +206,4 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .list.focus .card{box-shadow:0 0 0 2px var(--acc) inset;border-color:var(--acc)}
 .btn.icon{padding-left:12px;padding-right:12px;min-width:44px}
 .extra-date{display:flex;gap:8px;margin-top:8px}.extra-date input{flex:1}
+.tbl tr.actif td:first-child{box-shadow:inset 3px 0 0 #1f9d55}

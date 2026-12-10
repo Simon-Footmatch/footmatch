@@ -394,14 +394,20 @@
     const tile = (n, l) => `<div class="kpi"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
     const max = Math.max(1, ...s.par_categorie.map(x => x.n));
     const bars = arr => arr.map(x => `<div class="bar-row"><span>${esc(x.cat || x.commune || "—")}</span><div class="bar-track"><i style="width:${Math.round(x.n / max * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join("");
-    const rows = s.inscrits.map(u => `<tr><td>${esc(u.club || "— pas d'équipe —")}<br><span class="muted small">${esc(u.email)}</span></td><td>${esc(u.categorie || "")}</td><td>${esc(u.commune || "")}</td><td>${d(u.created_at)}</td><td>${d(u.last_sign_in_at)}</td><td>${esc(u.annonces)}</td></tr>`).join("");
+    const recent = v => v && Date.now() - new Date(v).getTime() < 7 * 864e5;
+    const srcIco = { mail: "✉️", diffusion: "📣", push: "🔔", lien: "🔗" };
+    const vu = u => u.derniere_visite !== undefined
+      ? (u.derniere_visite ? d(u.derniere_visite) + (u.derniere_source && recent(u.derniere_source_at) ? " " + srcIco[u.derniere_source] : "") : "—")
+      : d(u.last_sign_in_at);
+    const rows = s.inscrits.map(u => `<tr${recent(u.derniere_visite) ? ' class="actif"' : ""}><td>${esc(u.club || "— pas d'équipe —")}<br><span class="muted small">${esc(u.email)}</span></td><td>${esc(u.categorie || "")}</td><td>${esc(u.commune || "")}</td><td>${d(u.created_at)}</td><td>${vu(u)}</td><td>${esc(u.nb_visites ?? "")}</td><td>${esc(u.annonces)}</td></tr>`).join("");
     return `<div class="section">
       <div class="head"><h1>Tableau de bord</h1><button class="btn ghost" type="button" data-act="admin-csv">Export CSV</button></div>
-      <div class="kpis">${tile(s.comptes, "comptes")}${tile("+" + s.comptes_7j, "sur 7 jours")}${tile(s.equipes, "équipes")}${tile(s.annonces_ouvertes, "annonces ouvertes")}${tile(s.annonces, "annonces au total")}${tile(s.propositions, "propositions")}${tile(s.matchs_valides, "matchs validés")}</div>
+      <div class="kpis">${tile(s.comptes, "comptes")}${tile("+" + s.comptes_7j, "sur 7 jours")}${tile(s.equipes, "équipes")}${tile(s.annonces_ouvertes, "annonces ouvertes")}${tile(s.annonces, "annonces au total")}${tile(s.propositions, "propositions")}${tile(s.matchs_valides, "matchs validés")}${s.actifs_7j != null ? tile(s.actifs_7j, "actifs sur 7 jours") + tile(s.revenus_7j, "revenus via un message (7 j)") : ""}</div>
       <h2 style="margin-top:28px">Équipes par catégorie</h2><div class="bars">${bars(s.par_categorie)}</div>
       <h2 style="margin-top:28px">Communes (top 15)</h2><div class="bars">${(() => { const m = Math.max(1, ...s.par_commune.map(x => x.n)); return s.par_commune.map(x => `<div class="bar-row"><span>${esc(x.commune)}</span><div class="bar-track"><i style="width:${Math.round(x.n / m * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join(""); })()}</div>
       <h2 style="margin-top:28px">Inscrits (${esc(s.inscrits.length)})</h2>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Club / e-mail</th><th>Cat.</th><th>Commune</th><th>Inscrit</th><th>Vu</th><th>Ann.</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted small" style="margin-top:6px">Classés du plus récemment venu au plus ancien. En vert : venus dans les 7 derniers jours. Revenu grâce à : ✉️ un e-mail · 📣 le message à tous · 🔔 une notification · 🔗 un lien d'annonce partagé.</p>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Club / e-mail</th><th>Cat.</th><th>Commune</th><th>Inscrit</th><th>Dernière visite</th><th>Visites</th><th>Ann.</th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
   };
 
@@ -560,8 +566,8 @@
       else if (act === "edit") { const a = (ui.mesAnnonces || []).find(x => x.id === id); if (a) { ui.edit = a; go("publier"); } }
       else if (act === "admin-csv" && ui.adminData) {
         const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-        const lines = [["Club", "E-mail", "Catégorie", "Commune", "Inscrit le", "Dernière connexion", "Annonces"].map(q).join(";")]
-          .concat(ui.adminData.inscrits.map(u => [u.club, u.email, u.categorie, u.commune, u.created_at ? u.created_at.slice(0, 10) : "", u.last_sign_in_at ? u.last_sign_in_at.slice(0, 10) : "", u.annonces].map(q).join(";")));
+        const lines = [["Club", "E-mail", "Catégorie", "Commune", "Inscrit le", "Dernière visite", "Visites", "Revenu via", "Annonces"].map(q).join(";")]
+          .concat(ui.adminData.inscrits.map(u => [u.club, u.email, u.categorie, u.commune, u.created_at ? u.created_at.slice(0, 10) : "", (u.derniere_visite || u.last_sign_in_at || "").slice(0, 10), u.nb_visites ?? "", u.derniere_source || "", u.annonces].map(q).join(";")));
         const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }));
         a.download = "footmatch-inscrits-" + todayISO() + ".csv"; document.body.appendChild(a); a.click(); a.remove();
       }
@@ -694,7 +700,7 @@
         user = await api.updatePassword(d.p1); team = await api.myTeam();
         toast("Mot de passe modifié. Tu es connecté."); go("trouver"); return;
       } else if (kind === "auth") {
-        if (ui.authMode === "login") { user = await api.signIn(d.email.trim(), d.password); team = await api.myTeam(); render(); }
+        if (ui.authMode === "login") { user = await api.signIn(d.email.trim(), d.password); team = await api.myTeam(); visite(); render(); }
         else {
           const r = await api.signUp(d.email.trim(), d.password, { cgu_acceptees: new Date().toISOString() });
           if (r.needsConfirm) { toast("Compte créé : clique sur le lien reçu par e-mail, puis connecte-toi."); ui.authMode = "login"; render(); }
@@ -904,6 +910,16 @@
   $("#share").addEventListener("click", e => { if (e.target.id === "share") closeShare(false); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#share").hidden) closeShare(false); });
 
+  // --- « Qui est revenu ? » : on note chaque ouverture de l'appli (et si elle vient d'un e-mail ou d'une notification)
+  let derniereVisite = 0;
+  function visite() {
+    if (!api || !api.visite || !user) return;
+    const now = Date.now(); if (!ui.src && now - derniereVisite < 30 * 60 * 1000) return;
+    derniereVisite = now; const s = ui.src || null; ui.src = null;
+    api.visite(s).catch(() => {});
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") visite(); });
+
   // --- démarrage
   (async () => {
     const cfg = window.FM_CONFIG || {};
@@ -916,12 +932,19 @@
         history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + "#trouver");
       }
       ui.focusAnnonce = localStorage.getItem("fm-annonce");
+      const src = new URLSearchParams(location.search).get("src");
+      if (src) {
+        ui.src = src;
+        const q = new URLSearchParams(location.search); q.delete("src");
+        history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+      } else if (qa) ui.src = "lien";
       if (ui.focusAnnonce) ui.trouverMode = "annonces";
     } catch (e) {}
     try {
       api = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY ? await FM.createSupabaseApi(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : FM.createLocalApi();
       user = await api.init();
       team = user ? await api.myTeam() : null;
+      if (user) visite();
       api.onChange(() => { if (!document.querySelector("form textarea:focus, form input:focus")) render(); else badge().catch(() => {}); });
     } catch (e) {
       view.innerHTML = `<div class="section">${emptyBox("Impossible de démarrer", esc(e.message), "")}</div>`;

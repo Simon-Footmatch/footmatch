@@ -173,6 +173,7 @@ FM.createSupabaseApi = async function (url, key) {
       chk(await sb.from("push_subs").upsert(teams.map(t => ({ team_id: t.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth })), { onConflict: "team_id,endpoint" }));
     },
     async deletePush(endpoint) { chk(await sb.from("push_subs").delete().eq("endpoint", endpoint)); },
+    async visite(src) { const { error } = await sb.rpc("fm_visite", { p_source: src || null }); if (error) throw error; },
     async isAdmin() { const { data, error } = await sb.rpc("fm_est_admin"); return !error && data === true; },
     async adminStats() { return chk(await sb.rpc("fm_admin_stats")); },
     async cancelMatch(propId, motif) { chk(await sb.rpc("annuler_match", { p_id: propId, p_motif: motif || null })); notify(); },
