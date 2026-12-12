@@ -403,6 +403,16 @@
     return `<div class="section">
       <div class="head"><h1>Tableau de bord</h1><button class="btn ghost" type="button" data-act="admin-csv">Export CSV</button></div>
       <div class="kpis">${tile(s.comptes, "comptes")}${tile("+" + s.comptes_7j, "sur 7 jours")}${tile(s.equipes, "équipes")}${tile(s.annonces_ouvertes, "annonces ouvertes")}${tile(s.annonces, "annonces au total")}${tile(s.propositions, "propositions")}${tile(s.matchs_valides, "matchs validés")}${s.actifs_7j != null ? tile(s.actifs_7j, "actifs sur 7 jours") + tile(s.revenus_7j, "revenus via un message (7 j)") : ""}</div>
+      ${s.matchs ? (() => {
+        const lbl = { acceptee: ["ok", "✓ Validé"], en_attente: ["wait", "En attente"], refusee: ["no", "Décliné"], annulee: ["no", "Annulé"] };
+        const val = s.matchs.filter(m => m.statut === "acceptee");
+        const rowsM = s.matchs.map(m => `<tr><td><b>${esc(m.club_annonce)}</b> <span class="muted small">${esc(m.cat_annonce)}</span><br>vs <b>${esc(m.club_adverse)}</b> <span class="muted small">${esc(m.cat_adverse)}</span>${m.defi ? ` <span class="chip y">Défi</span>` : m.type === "tournoi" ? ` <span class="chip y">Tournoi</span>` : ""}</td><td>${d(m.date_match)}${m.heure ? "<br>" + esc(m.heure) : ""}</td><td><span class="status ${lbl[m.statut] ? lbl[m.statut][0] : ""}">${lbl[m.statut] ? lbl[m.statut][1] : esc(m.statut)}</span></td><td>${d(m.propose_le)}</td></tr>`).join("");
+        const rowsA = (s.annonces_recentes || []).map(a => `<tr><td><b>${esc(a.club)}</b> <span class="muted small">${esc(a.categorie)} · ${esc(a.commune)}</span>${a.defi ? ` <span class="chip y">Défi</span>` : a.type === "tournoi" ? ` <span class="chip y">Tournoi</span>` : ""}</td><td>${d(a.date_match)}</td><td>${a.statut === "pourvue" ? "✓ Pourvue" : a.date_match < todayISO() ? "Passée" : "Ouverte"}</td><td>${esc(a.propositions)}</td><td>${d(a.publiee_le)}</td></tr>`).join("");
+        return `<h2 style="margin-top:28px">Matchs calés (${val.length} validé${val.length > 1 ? "s" : ""})</h2>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Match</th><th>Date</th><th>Statut</th><th>Proposé le</th></tr></thead><tbody>${rowsM || `<tr><td colspan="4" class="muted">Aucune proposition pour l'instant.</td></tr>`}</tbody></table></div>
+          <h2 style="margin-top:28px">Dernières annonces</h2>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Club</th><th>Date</th><th>État</th><th>Prop.</th><th>Publiée</th></tr></thead><tbody>${rowsA}</tbody></table></div>`;
+      })() : ""}
       <h2 style="margin-top:28px">Équipes par catégorie</h2><div class="bars">${bars(s.par_categorie)}</div>
       <h2 style="margin-top:28px">Communes (top 15)</h2><div class="bars">${(() => { const m = Math.max(1, ...s.par_commune.map(x => x.n)); return s.par_commune.map(x => `<div class="bar-row"><span>${esc(x.commune)}</span><div class="bar-track"><i style="width:${Math.round(x.n / m * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join(""); })()}</div>
       <h2 style="margin-top:28px">Inscrits (${esc(s.inscrits.length)})</h2>
