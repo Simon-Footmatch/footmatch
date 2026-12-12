@@ -395,7 +395,7 @@
     const max = Math.max(1, ...s.par_categorie.map(x => x.n));
     const bars = arr => arr.map(x => `<div class="bar-row"><span>${esc(x.cat || x.commune || "—")}</span><div class="bar-track"><i style="width:${Math.round(x.n / max * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join("");
     const recent = v => v && Date.now() - new Date(v).getTime() < 7 * 864e5;
-    const srcIco = { mail: "✉️", diffusion: "📣", push: "🔔", lien: "🔗" };
+    const srcIco = { mail: "✉️", diffusion: "📣", push: "🔔", lien: "🔗", relance: "⏰" };
     const vu = u => u.derniere_visite !== undefined
       ? (u.derniere_visite ? d(u.derniere_visite) + (u.derniere_source && recent(u.derniere_source_at) ? " " + srcIco[u.derniere_source] : "") : "—")
       : d(u.last_sign_in_at);
@@ -406,7 +406,7 @@
       <h2 style="margin-top:28px">Équipes par catégorie</h2><div class="bars">${bars(s.par_categorie)}</div>
       <h2 style="margin-top:28px">Communes (top 15)</h2><div class="bars">${(() => { const m = Math.max(1, ...s.par_commune.map(x => x.n)); return s.par_commune.map(x => `<div class="bar-row"><span>${esc(x.commune)}</span><div class="bar-track"><i style="width:${Math.round(x.n / m * 100)}%"></i></div><b>${esc(x.n)}</b></div>`).join(""); })()}</div>
       <h2 style="margin-top:28px">Inscrits (${esc(s.inscrits.length)})</h2>
-      <p class="muted small" style="margin-top:6px">Classés du plus récemment venu au plus ancien. En vert : venus dans les 7 derniers jours. Revenu grâce à : ✉️ un e-mail · 📣 le message à tous · 🔔 une notification · 🔗 un lien d'annonce partagé.</p>
+      <p class="muted small" style="margin-top:6px">Classés du plus récemment venu au plus ancien. En vert : venus dans les 7 derniers jours. Revenu grâce à : ✉️ un e-mail · 📣 le message à tous · 🔔 une notification · 🔗 un lien d'annonce partagé · ⏰ la relance des comptes sans équipe.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Club / e-mail</th><th>Cat.</th><th>Commune</th><th>Inscrit</th><th>Dernière visite</th><th>Visites</th><th>Ann.</th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
   };
